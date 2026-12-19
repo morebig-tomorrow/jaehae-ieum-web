@@ -1,0 +1,158 @@
+/**
+ * 백엔드 응답 타입. 백엔드 저장소 ARCHITECTURE.md의 데이터 계약과 AI 계약 v0.2를 따른다.
+ * 서버와 클라이언트 컴포넌트가 함께 쓰므로 server-only를 붙이지 않는다.
+ */
+
+export type ReportStatus =
+  | "DRAFT"
+  | "SUBMITTED"
+  | "ASSIGNED"
+  | "IN_PROGRESS"
+  | "INSPECTED"
+  | "CONFIRMED";
+
+export type PhotoSubject =
+  | "CLOSE_UP"
+  | "WHOLE_TREE"
+  | "FIELD_OVERVIEW"
+  | "DAMAGE_ZONE"
+  | "OTHER"
+  | "UNKNOWN";
+
+export type Clock = { now: string; today: string };
+
+export type Disaster = {
+  id: number;
+  disasterType: string;
+  name: string;
+  occurredAt: string;
+  reportingDeadline: string;
+};
+
+export type Report = {
+  id: number;
+  reportNumber: string | null;
+  disasterEventId: number;
+  farmerId: string;
+  location: string | null;
+  region: string | null;
+  cropType: string | null;
+  cultivationAreaM2: number | null;
+  initialDamageAreaM2: number | null;
+  reportedAt: string | null;
+  status: ReportStatus;
+  monitoringStatus: string;
+  supplementUnavailableReason: string | null;
+  createdAt: string;
+};
+
+export type Evidence = {
+  id: number;
+  observationId: number | null;
+  url: string;
+  originalFilename: string | null;
+  contentType: string;
+  capturedAt: string | null;
+  uploadedAt: string;
+  source: "FARMER" | "INSPECTOR";
+  subject: PhotoSubject;
+};
+
+export type Observation = {
+  id: number;
+  reportId: number;
+  observationType: "INITIAL" | "FOLLOW_UP";
+  observedAt: string | null;
+  submittedAt: string | null;
+  description: string | null;
+  symptoms: string[];
+  estimatedDamageAreaM2: number | null;
+  afterDeadline: boolean;
+  evidences: Evidence[];
+};
+
+/** AI 결과의 관찰 현상. 사진에서 보이는 것만 담는다. */
+export type Finding = {
+  phenomenon: string;
+  description?: string;
+  certainty?: "OBSERVED" | "SUSPECTED";
+  source?: "AI_PHOTO" | "FARMER_REPORT" | "INSPECTOR";
+  evidence_ids?: string[];
+};
+
+export type ReviewResult = {
+  observed_damage?: Finding[];
+  evidence_quality?: {
+    evidence_id: string;
+    overall?: string;
+    note?: string;
+  }[];
+  consistency?: { status?: string; explanation?: string };
+  satisfied_evidence?: { type: string; label: string; evidence_ids?: string[] }[];
+  missing_evidence?: { type: string; label: string; reason?: string }[];
+  guidance?: { target: string; instruction: string }[];
+  farmer_message?: string;
+  recheck_recommended?: boolean;
+};
+
+export type TemporalResult = {
+  current_observation_id?: string;
+  compared_observation_ids?: string[];
+  new_observations?: Finding[];
+  persistent_observations?: Finding[];
+  comparability?: "SAME" | "DIFFERENT" | "UNKNOWN";
+  comparability_reason?: string;
+  uncertainty?: string[];
+  supplement_recommended?: boolean;
+  supplement_reason?: string;
+  area_change?: {
+    before_m2: number | null;
+    after_m2: number | null;
+    source?: string;
+    is_official?: boolean;
+  };
+};
+
+export type Analysis = {
+  id: number;
+  reportId: number;
+  observationId: number;
+  agentType: "REVIEW" | "TEMPORAL" | "PLAN" | "DOCUMENT" | "MONITOR";
+  status: "PENDING" | "PROCESSING" | "COMPLETED" | "FAILED";
+  source: "MOCK" | "LIVE" | null;
+  nextAction: string | null;
+  result: ReviewResult | TemporalResult | null;
+  errorMessage: string | null;
+  evidenceIds: number[];
+  comparedObservationIds: number[];
+  createdAt: string;
+  completedAt: string | null;
+};
+
+export type ReportDetail = {
+  report: Report;
+  initialObservation: Observation;
+  latestReview: Analysis | null;
+  missingFields: string[];
+};
+
+export type Checkpoint = {
+  dayNumber: number;
+  dueDate: string;
+  tasks: string;
+  state: "UPCOMING" | "DUE" | "RECORDED";
+  observationId: number | null;
+};
+
+export type Timeline = {
+  report: Report;
+  today: string;
+  entries: { observation: Observation; analyses: Analysis[] }[];
+  checkpoints: Checkpoint[];
+};
+
+/** Server Action이 폼에 돌려주는 상태 */
+export type FormState = {
+  error?: string;
+  values?: Record<string, string>;
+} | undefined;

@@ -1,0 +1,37 @@
+# 재해이음 웹
+
+농민이 피해를 신고하고, AI 사진 검토를 확인하고, 같은 농지의 추가 피해를 기록하는 시연 화면입니다.
+
+## 로컬 실행
+
+Node.js 24와 npm을 사용합니다. 백엔드는 농민 목록 API를 구현한 `feat/farmer-report-list` 브랜치 또는 해당 변경이 포함된 버전으로 실행합니다. Spring Boot와 PostgreSQL 실행 방법은 [백엔드 TECH.md](https://github.com/morebig-tomorrow/jaehae-ieum/blob/main/TECH.md)를 참고하세요.
+
+```bash
+npm ci
+cp .env.example .env.local
+npm run dev
+```
+
+기본 웹 주소는 `http://localhost:3000`입니다. Spring Boot 기본 주소는 `http://localhost:8080`입니다. 포트가 다르면 `JAEHAE_API_URL`을 변경하세요. 사진 경로 rewrite에도 이 값이 쓰이므로, 운영 빌드에서는 빌드 전에 설정합니다.
+
+## 시연
+
+1. 내 신고 목록에서 새 신고를 작성하고 사진을 올립니다.
+2. AI 검토 결과를 보고 사진을 추가하거나, 촬영이 어려운 경우 사유를 기록합니다.
+3. 최초 신고를 제출합니다.
+4. 상단 시연 날짜를 진행해 재관찰 일정을 확인합니다.
+5. 추가 피해 기록에 증상, 사진, 추정 면적을 저장합니다.
+6. 타임라인에서 최초 기록과 추가 기록, 사진 비교 결과를 확인합니다.
+
+이 화면은 가상 농민 `demo-farmer`의 시연 데이터로 동작합니다. 로그인과 접근 제어가 필요한 환경에 배포하기 전에 별도 인증을 구성해야 합니다.
+
+## 구현과 검증
+
+- Next.js App Router의 Server Component와 Suspense로 신고 데이터를 조회합니다. [데이터 조회 문서](https://nextjs.org/docs/app/getting-started/fetching-data)
+- Server Action과 React `useActionState`로 폼을 처리합니다. [폼 문서](https://nextjs.org/docs/app/guides/forms)
+- 백엔드 JSON 호출은 `app/lib/api.ts`에서 처리하고, 사진은 Next.js rewrite로 연결합니다.
+
+```bash
+npm run lint
+npm run build
+```
