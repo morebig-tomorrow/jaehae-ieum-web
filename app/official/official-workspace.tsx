@@ -1,15 +1,15 @@
 "use client";
 
+import Link from "next/link";
 import { useMemo, useState } from "react";
 import { approveAllocation } from "../actions";
-import { formatArea, formatDamageQuantity } from "../lib/format";
+import { disasterLabel, STATUS_LABEL } from "../lib/labels";
 import { PHOTO_DAMAGE_STYLE, type PhotoDamageStatus } from "../lib/photo-damage";
 import type {
   Allocation,
   Disaster,
   FruitCountRecord,
   InspectionDocument,
-  InspectionPlan,
   Report,
   ReportDetail,
   Team,
@@ -138,7 +138,6 @@ export function OfficialWorkspace({
   disasters = [],
   pendingSupplementReportIds = [],
   detailsByReport = {},
-  plansByReport = {},
   fruitCountsByReport = {},
   documentsByReport = {},
 }: {
@@ -149,7 +148,6 @@ export function OfficialWorkspace({
   disasters?: Disaster[];
   pendingSupplementReportIds?: number[];
   detailsByReport?: Record<number, ReportDetail>;
-  plansByReport?: Record<number, InspectionPlan>;
   fruitCountsByReport?: Record<number, FruitCountRecord[]>;
   documentsByReport?: Record<number, InspectionDocument[]>;
 }) {
@@ -163,59 +161,53 @@ export function OfficialWorkspace({
   const [selectedMapRegion, setSelectedMapRegion] = useState<string>("남원읍");
   const [selectedMapCaseId, setSelectedMapCaseId] = useState<string | null>(null);
   const [mapStatusFilter, setMapStatusFilter] = useState<"ALL" | "UNASSIGNED" | "ASSIGNED">("ALL");
+  const [mapDisasterFilter, setMapDisasterFilter] = useState<Disaster["disasterType"] | "ALL">("ALL");
   const [ledgerEditsByReport, setLedgerEditsByReport] = useState<
     Record<string, Partial<LedgerFormState>>
   >({});
   const withdrawnIds = useWithdrawnReportIds();
 
-  const disasterTitle = disasters[0]?.name ?? "2026년 12월 우박";
   const teamSlots = useMemo(() => buildTeamSlots(teams), [teams]);
   const allCases = useMemo(
     () => buildOfficialCases(liveReports, photoDamageByReport, pendingSupplementReportIds),
     [liveReports, photoDamageByReport, pendingSupplementReportIds],
   );
 
-  const primaryCase = useMemo(
-    () => allCases.find((c) => !c.virtual) ?? allCases[0],
+  // 먼저 볼 신고: 보완 자료가 기다리는 신고, 없으면 실제 신고인 신고, 없으면 첫 신고.
+  const reviewCase = allCases.find((c) => c.reviewTone === "amber") ??
+    allCases.find((c) => !c.virtual) ??
+    allCases[0];
+  // 조사대장은 현장조사가 끝난 신고만 대상이다.
+  const ledgerCases = useMemo(
+    () => allCases.filter((c) => c.status === "INSPECTED" || c.status === "CONFIRMED"),
     [allCases],
   );
-  const activeCase = useMemo(
-    () =>
-      allCases.find((c) => c.reportNumber === selectedReportNumber) ??
-      primaryCase,
-    [allCases, primaryCase, selectedReportNumber],
-  );
+  const activeCase =
+    ledgerCases.find((c) => c.reportNumber === selectedReportNumber) ?? ledgerCases[0];
+  const disasterById = useMemo(() => new Map(disasters.map((d) => [d.id, d])), [disasters]);
+  const disasterTitle = activeCase
+    ? (disasterById.get(activeCase.disasterEventId)?.name ?? "재해 정보 미확인")
+    : "재해 정보 미확인";
 
-  const activeDetail =
-    activeCase.liveId != null ? detailsByReport[activeCase.liveId] ?? null : null;
-  const activePlan =
-    activeCase.liveId != null ? plansByReport[activeCase.liveId] ?? null : null;
+  const activeDetail = activeCase ? (detailsByReport[activeCase.liveId] ?? null) : null;
   const activeFruitCounts = useMemo(
-    () => (activeCase.liveId != null ? fruitCountsByReport[activeCase.liveId] ?? [] : []),
-    [activeCase.liveId, fruitCountsByReport],
+    () => (activeCase ? (fruitCountsByReport[activeCase.liveId] ?? []) : []),
+    [activeCase, fruitCountsByReport],
   );
   const activeDocuments = useMemo(
-    () => (activeCase.liveId != null ? documentsByReport[activeCase.liveId] ?? [] : []),
-    [activeCase.liveId, documentsByReport],
+    () => (activeCase ? (documentsByReport[activeCase.liveId] ?? []) : []),
+    [activeCase, documentsByReport],
   );
 
-  const baseLedgerForm = useMemo(
-    () =>
-      buildDefaultLedgerForm(
-        activeCase,
-        activeDetail,
-        activeFruitCounts,
-        activeDocuments,
-        disasterTitle,
-      ),
-    [activeCase, activeDetail, activeFruitCounts, activeDocuments, disasterTitle],
-  );
-  const ledgerForm: LedgerFormState = {
-    ...baseLedgerForm,
-    ...(ledgerEditsByReport[activeCase.reportNumber] ?? {}),
-  };
+  const ledgerForm: LedgerFormState | null = activeCase
+    ? {
+        ...buildDefaultLedgerForm(activeCase, activeDetail, activeFruitCounts, activeDocuments, disasterTitle),
+        ...(ledgerEditsByReport[activeCase.reportNumber] ?? {}),
+      }
+    : null;
 
   const handleChangeLedgerForm = (patch: Partial<LedgerFormState>) => {
+    if (!activeCase) return;
     setLedgerEditsByReport((prev) => ({
       ...prev,
       [activeCase.reportNumber]: {
@@ -225,39 +217,39 @@ export function OfficialWorkspace({
     }));
   };
 
-  const mapCases: MapCase[] = useMemo(() => {
-    const filtered = allCases.filter((c) => {
-      if (mapStatusFilter === "UNASSIGNED") return c.status === "SUBMITTED";
-      if (mapStatusFilter === "ASSIGNED") return c.status !== "SUBMITTED";
-      return true;
-    });
-    return filtered.map((c) => ({
-      id: c.reportNumber,
-      region: c.region,
-      label: `${c.reportNumber} · ${c.regionCrop}`,
-      village: c.village,
-      damageAreaM2: c.damageAreaM2,
-      photoDamageStatus: c.photoDamageStatus,
-    }));
-  }, [allCases, mapStatusFilter]);
+  // 지도: 재해 종류와 배정 상태로 거른다.
+  const disasterTypeOf = (c: OfficialCaseRow) => disasterById.get(c.disasterEventId)?.disasterType;
+  const disasterFilters = [...new Set(disasters.map((d) => d.disasterType))];
+  const filteredMapCases = allCases.filter((c) => {
+    if (mapDisasterFilter !== "ALL" && disasterTypeOf(c) !== mapDisasterFilter) return false;
+    if (mapStatusFilter === "UNASSIGNED") return c.status === "SUBMITTED";
+    if (mapStatusFilter === "ASSIGNED") return c.status !== "SUBMITTED";
+    return true;
+  });
 
-  const selectedMapCase = useMemo(
-    () =>
-      allCases.find((c) => c.reportNumber === selectedMapCaseId) ??
-      allCases.find((c) => c.region === selectedMapRegion) ??
-      primaryCase,
-    [allCases, primaryCase, selectedMapCaseId, selectedMapRegion],
-  );
+  const mapCases: MapCase[] = filteredMapCases.map((c) => ({
+    id: c.reportNumber,
+    region: c.region,
+    label: `${c.reportNumber} · ${c.regionCrop}`,
+    village: c.village,
+    damageAreaM2: c.damageAreaM2,
+    photoDamageStatus: c.photoDamageStatus,
+  }));
+
+  const casesInSelectedRegion = filteredMapCases.filter((c) => c.region === selectedMapRegion);
+  const selectedMapCase =
+    casesInSelectedRegion.find((c) => c.reportNumber === selectedMapCaseId) ??
+    casesInSelectedRegion.find((c) => !c.virtual) ??
+    casesInSelectedRegion[0];
 
   const withdrawnCases = useMemo(
     () => allCases.filter((c) => c.liveId != null && withdrawnIds.includes(c.liveId)),
     [allCases, withdrawnIds],
   );
 
-  const openCaseDetail = (reportNumber: string) => {
-    setSelectedReportNumber(reportNumber);
-    setView("case-detail");
-  };
+  /** 신고 상세는 실제 상세 페이지(/official/reports/{id})에서 본다. */
+  const detailHref = (row: OfficialCaseRow, detailView?: "compare" | "plan" | "ledger") =>
+    `/official/reports/${row.liveId}${detailView ? `?view=${detailView}` : ""}`;
 
   const handleOpenTeamEdit = (teamId: number) => {
     setSelectedTeamForEdit(teamId);
@@ -310,13 +302,11 @@ export function OfficialWorkspace({
 
   const totalCount = allCases.length;
   const unassignedCount = allCases.filter((c) => c.status === "SUBMITTED").length;
-  const ledgerWaitingCount = Math.max(
-    1,
-    allCases.filter((c) => c.status === "INSPECTED" || c.reviewTone === "amber").length,
-  );
+  const ledgerWaitingCount = ledgerCases.filter((c) => c.status === "INSPECTED").length;
+  const firstLedgerWaiting = ledgerCases.find((c) => c.status === "INSPECTED");
   const regionBreakdown = MAP_REGION_NAMES.map((region) => {
-    const count = allCases.filter((c) => c.region === region).length;
-    const pct = totalCount > 0 ? Math.round((count / totalCount) * 100) : 0;
+    const count = filteredMapCases.filter((c) => c.region === region).length;
+    const pct = filteredMapCases.length > 0 ? Math.round((count / filteredMapCases.length) * 100) : 0;
     const teamCount = Math.max(1, teamSlots.filter((t) => t.region === region).length);
     const officerCount = teamSlots
       .filter((t) => t.region === region)
@@ -361,13 +351,12 @@ export function OfficialWorkspace({
                 className="border-b border-[#EEF2F6] last:border-b-0 transition hover:bg-[#F8FBFF]"
               >
                 <td className="px-4 py-3.5">
-                  <button
-                    type="button"
-                    onClick={() => openCaseDetail(row.reportNumber)}
+                  <Link
+                    href={detailHref(row)}
                     className="cursor-pointer font-bold text-[#1D4ED8] hover:underline"
                   >
                     {row.reportNumber}
-                  </button>
+                  </Link>
                 </td>
                 <td className="px-4 py-3.5 text-[#334155]">{row.regionCrop}</td>
                 <td className="px-4 py-3.5 text-[#475569]">{row.reportedDate}</td>
@@ -398,7 +387,7 @@ export function OfficialWorkspace({
         {view === "dashboard" && (
           <div className="space-y-5">
             <div className="border-b border-[#E5E8EB] pb-2.5 text-[12px] text-[#64748B]">
-              홈 &gt; 행정 업무 &gt; 서귀포시 · {disasterTitle}
+              홈 &gt; 행정 업무 &gt; 농업재해 업무 현황
             </div>
 
             <div>
@@ -428,12 +417,12 @@ export function OfficialWorkspace({
                   {ledgerWaitingCount}건
                 </div>
                 <div className="mt-1 text-[12px] text-[#64748B]">
-                  {primaryCase.reportNumber} · 현장 확인 완료
+                  {firstLedgerWaiting ? `${firstLedgerWaiting.reportNumber} · 현장 확인 완료` : "대기 중인 조사대장 없음"}
                 </div>
               </div>
 
               <div className="rounded-xl border border-[#DCE3EC] bg-white p-4">
-                <div className="text-[12px] font-bold text-[#1D4ED8]">균등 배치 미배정</div>
+                <div className="text-[12px] font-bold text-[#1D4ED8]">배정 대기</div>
                 <div className="mt-1.5 text-[28px] font-bold tracking-tight text-[#1E2124]">
                   {unassignedCount}건
                 </div>
@@ -455,24 +444,30 @@ export function OfficialWorkspace({
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-[2.15fr_1fr]">
               <div className="rounded-xl border border-[#BFDBFE] bg-[#EFF6FF] p-5">
                 <div className="text-[12px] font-bold text-[#1D4ED8]">오늘 먼저 볼 신고</div>
-                <div className="mt-1.5 text-[18px] font-bold text-[#1E2124]">
-                  {primaryCase.reportNumber} · {primaryCase.region} {primaryCase.cropType} 외 1건
-                </div>
-                <p className="mt-1 text-[13px] text-[#475569]">
-                  최초 신고 2필지 · 사진{" "}
-                  {Math.max(4, activeDetail?.initialObservation.evidences.length ?? 4)}장 · 현장조사 및 조사대장 확인 필요
-                </p>
+                {reviewCase ? (
+                  <>
+                    <div className="mt-1.5 text-[18px] font-bold text-[#1E2124]">
+                      {reviewCase.reportNumber} · {reviewCase.regionCrop}
+                    </div>
+                    <p className="mt-1 text-[13px] text-[#475569]">
+                      {reviewCase.reviewLabel} · {STATUS_LABEL[reviewCase.status]} · 신고자 추정 {reviewCase.estimatedArea}
+                    </p>
+                  </>
+                ) : (
+                  <p className="mt-1.5 text-[14px] font-semibold text-[#475569]">확인할 신고가 없습니다.</p>
+                )}
               </div>
 
               <div className="flex flex-col justify-between rounded-xl border border-[#DCE3EC] bg-[#F4F5F6] p-5">
                 <div className="text-[13px] font-bold text-[#475569]">다음 업무</div>
-                <button
-                  type="button"
-                  onClick={() => openCaseDetail(primaryCase.reportNumber)}
-                  className="mt-3 flex h-11 w-full cursor-pointer items-center justify-center rounded-xl bg-[#256EF4] text-[14px] font-bold text-white hover:bg-[#1D56C8]"
-                >
-                  사건 상세 확인하기
-                </button>
+                {reviewCase && (
+                  <Link
+                    href={detailHref(reviewCase, reviewCase.reviewTone === "amber" ? "compare" : undefined)}
+                    className="mt-3 flex h-11 w-full cursor-pointer items-center justify-center rounded-xl bg-[#256EF4] text-[14px] font-bold text-white hover:bg-[#1D56C8]"
+                  >
+                    {reviewCase.reviewTone === "amber" ? "추가 자료 검토하기" : "신고 상세 보기"}
+                  </Link>
+                )}
               </div>
             </div>
 
@@ -597,310 +592,6 @@ export function OfficialWorkspace({
         )}
 
         {/* ================================================================
-            03 · 공무원 / 사건 상세 (Figma 89:486)
-            ================================================================ */}
-        {view === "case-detail" && (
-          <div className="space-y-5">
-            <div className="border-b border-[#E5E8EB] pb-2.5 text-[12px] text-[#64748B]">
-              홈 &gt; 행정 업무 &gt; 신고 상세 · {activeCase.reportNumber}
-            </div>
-
-            <div>
-              <h1 className="text-[28px] font-bold tracking-tight text-[#1E2124]">
-                {activeCase.reportNumber}
-              </h1>
-              <p className="mt-1 text-[14px] text-[#58616A]">
-                {activeCase.region} · {ledgerForm.address} · 피해농가 {ledgerForm.farmerName} ·{" "}
-                {activeCase.reportedDate} 신고
-              </p>
-
-              {/* 3 Status Pills */}
-              <div className="mt-3 flex flex-wrap items-center gap-2">
-                <span className="inline-flex h-8 items-center rounded-md bg-[#F59E0B] px-3 text-[12px] font-bold text-[#1E2124]">
-                  신고 접수 확인
-                </span>
-                <span className="inline-flex h-8 items-center rounded-md bg-[#256EF4] px-3 text-[12px] font-bold text-white">
-                  {activeCase.status === "SUBMITTED" ? "조사팀 배정 대기" : "현장조사 완료 · 1팀"}
-                </span>
-                <span className="inline-flex h-8 items-center rounded-md border border-[#CBD5E1] bg-[#F8FAFC] px-3 text-[12px] font-semibold text-[#475569]">
-                  변경 이력: 수정·취하 없음
-                </span>
-              </div>
-            </div>
-
-            {/* 3 KPI Cards */}
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-              <div className="rounded-xl border border-[#DCE3EC] bg-white p-4">
-                <div className="text-[12px] font-bold text-[#1D4ED8]">전체 경작 면적</div>
-                <div className="mt-1.5 text-[26px] font-bold text-[#1E2124]">
-                  {ledgerForm.cultivationAreaM2.toLocaleString("ko-KR")}㎡
-                </div>
-                <div className="mt-1 text-[12px] text-[#64748B]">
-                  필지 2건 (노지 3,300㎡ · 하우스 1,650㎡)
-                </div>
-              </div>
-
-              <div className="rounded-xl border border-[#DCE3EC] bg-white p-4">
-                <div className="text-[12px] font-bold text-[#475569]">최초 신고 추정</div>
-                <div className="mt-1.5 text-[26px] font-bold text-[#1E2124]">
-                  {activeCase.damageAreaM2
-                    ? `${activeCase.damageAreaM2.toLocaleString("ko-KR")}㎡`
-                    : "1,650㎡"}
-                </div>
-                <div className="mt-1 text-[12px] text-[#64748B]">
-                  신고자 추정 피해 면적 (참고치)
-                </div>
-              </div>
-
-              <div className="rounded-xl border border-[#BFDBFE] bg-[#F8FBFF] p-4">
-                <div className="text-[12px] font-bold text-[#1D4ED8]">현장 표본 산정 결과</div>
-                <div className="mt-1.5 text-[26px] font-bold text-[#1D4ED8]">
-                  {ledgerForm.convertedDamageM2.toLocaleString("ko-KR")}㎡ (
-                  {(
-                    (ledgerForm.convertedDamageM2 / Math.max(1, ledgerForm.cultivationAreaM2)) *
-                    100
-                  ).toFixed(1)}
-                  %)
-                </div>
-                <div className="mt-1 text-[12px] text-[#475569]">
-                  5등분 표본조사 · 농가단위 피해율 산정
-                </div>
-              </div>
-            </div>
-
-            {/* Parcel Damage Table */}
-            <section className="space-y-2.5">
-              <h2 className="text-[16px] font-bold text-[#1E2124]">
-                신고 필지별 피해 내역 (
-                {Math.max(2, activeDetail?.report.damageItems?.length ?? 2)}필지)
-              </h2>
-              <div className="overflow-x-auto rounded-xl border border-[#DCE3EC] bg-white">
-                <table className="w-full border-collapse text-left text-[13px]">
-                  <thead>
-                    <tr className="border-b border-[#DCE3EC] bg-[#F4F6F9] text-[#1E2124]">
-                      <th className="px-4 py-3 font-bold">필지 / 지번</th>
-                      <th className="px-4 py-3 font-bold">작물 · 품종(수령)</th>
-                      <th className="px-4 py-3 font-bold">피해 내용 · 재해원인</th>
-                      <th className="px-4 py-3 font-bold">증빙</th>
-                      <th className="px-4 py-3 font-bold">신고 / 환산(B)</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {activeDetail?.report.damageItems &&
-                    activeDetail.report.damageItems.length > 1 ? (
-                      activeDetail.report.damageItems.map((item) => (
-                        <tr
-                          key={item.itemNo}
-                          className="border-b border-[#EEF2F6] last:border-b-0"
-                        >
-                          <td className="px-4 py-3.5 font-semibold text-[#1E2124]">
-                            필지 {item.itemNo} · {activeCase.region} {activeCase.village ?? "남원리"}
-                          </td>
-                          <td className="px-4 py-3.5 text-[#334155]">
-                            {item.facilityName} ({formatArea(item.totalAreaM2)})
-                          </td>
-                          <td className="px-4 py-3.5 text-[#475569]">{activeCase.symptoms}</td>
-                          <td className="px-4 py-3.5 text-[#475569]">
-                            사진 {Math.max(2, activeDetail.initialObservation.evidences.length)}장
-                          </td>
-                          <td className="px-4 py-3.5 font-bold text-[#1D4ED8]">
-                            {formatDamageQuantity(item.reportedQuantity)}
-                          </td>
-                        </tr>
-                      ))
-                    ) : (
-                      <>
-                        <tr className="border-b border-[#EEF2F6]">
-                          <td className="px-4 py-3.5 font-semibold text-[#1E2124]">
-                            필지 1 · {activeCase.region} {activeCase.village ?? "남원리"} 123-4
-                          </td>
-                          <td className="px-4 py-3.5 text-[#334155]">
-                            노지감귤 · 궁천(20년생) · 3,300㎡
-                          </td>
-                          <td className="px-4 py-3.5 text-[#475569]">
-                            우박 낙과(30%) · 파엽(25%) · 동시 피해율 48%
-                          </td>
-                          <td className="px-4 py-3.5 text-[#475569]">
-                            신고 사진 2장 · 표본 5주
-                          </td>
-                          <td className="px-4 py-3.5 font-bold text-[#1D4ED8]">
-                            1,000㎡ / 환산 1,584㎡
-                          </td>
-                        </tr>
-                        <tr>
-                          <td className="px-4 py-3.5 font-semibold text-[#1E2124]">
-                            필지 2 · {activeCase.region} {activeCase.village ?? "남원리"} 125-1
-                          </td>
-                          <td className="px-4 py-3.5 text-[#334155]">
-                            하우스감귤 + 비닐하우스 · 1,650㎡
-                          </td>
-                          <td className="px-4 py-3.5 text-[#475569]">
-                            비닐하우스 피복 파손(650㎡) · 피해율 38%
-                          </td>
-                          <td className="px-4 py-3.5 text-[#475569]">
-                            신고 사진 2장 · 시설 확인
-                          </td>
-                          <td className="px-4 py-3.5 font-bold text-[#1D4ED8]">
-                            650㎡ / 환산 627㎡
-                          </td>
-                        </tr>
-                      </>
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </section>
-
-            {/* Bottom Actions */}
-            <div className="flex flex-wrap items-center gap-2.5 pt-1">
-              <button
-                type="button"
-                onClick={() => setView("damage-calc")}
-                className="inline-flex h-11 cursor-pointer items-center rounded-lg bg-[#256EF4] px-5 text-[14px] font-bold text-white hover:bg-[#1D56C8]"
-              >
-                피해율 검산 열기
-              </button>
-              <button
-                type="button"
-                onClick={() => setView("plan")}
-                className="inline-flex h-11 cursor-pointer items-center rounded-lg border border-[#256EF4] bg-white px-5 text-[14px] font-bold text-[#1D4ED8] hover:bg-[#EFF6FF]"
-              >
-                조사 계획 열기
-              </button>
-              <button
-                type="button"
-                onClick={() => setView("ledger-draft")}
-                className="inline-flex h-11 cursor-pointer items-center rounded-lg border border-[#CBD5E1] bg-white px-4 text-[13px] font-semibold text-[#334155] hover:bg-[#F8FAFC]"
-              >
-                조사대장 확인·보완
-              </button>
-              <button
-                type="button"
-                onClick={() => setView("reports")}
-                className="inline-flex h-11 cursor-pointer items-center rounded-lg border border-[#CBD5E1] bg-white px-4 text-[13px] font-semibold text-[#334155] hover:bg-[#F8FAFC]"
-              >
-                신고 목록으로
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* ================================================================
-            04 · 공무원 / 개별 현장조사 계획 (Figma 89:1055)
-            ================================================================ */}
-        {view === "plan" && (
-          <div className="space-y-5">
-            <div className="border-b border-[#E5E8EB] pb-2.5 text-[12px] text-[#64748B]">
-              홈 &gt; 행정 업무 &gt; 신고 목록 &gt; 사건 상세 &gt; 개별 현장조사 계획
-            </div>
-
-            <div className="border-b border-[#E5E8EB] pb-4">
-              <h1 className="text-[28px] font-bold tracking-tight text-[#1E2124]">
-                개별 현장조사 계획
-              </h1>
-              <p className="mt-1 text-[14px] text-[#58616A]">
-                {activeCase.reportNumber} · {activeCase.regionCrop} · 조사 1팀 배정 · 예상{" "}
-                {activePlan?.estimatedMinutes ?? activeCase.estimatedMinutes}분
-              </p>
-            </div>
-
-            {/* 4-Column Checklist Table */}
-            <div className="overflow-x-auto rounded-xl border border-[#DCE3EC] bg-white">
-              <table className="w-full border-collapse text-left text-[13px]">
-                <thead>
-                  <tr className="border-b border-[#DCE3EC] bg-[#F4F6F9] text-[#1E2124]">
-                    <th className="px-4 py-3 font-bold">분류</th>
-                    <th className="px-4 py-3 font-bold">확인할 일</th>
-                    <th className="px-4 py-3 font-bold">근거</th>
-                    <th className="px-4 py-3 font-bold">예상 작업</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {activePlan?.plan?.checklist && activePlan.plan.checklist.length > 0 ? (
-                    activePlan.plan.checklist.map((item) => (
-                      <tr
-                        key={item.item_id}
-                        className="border-b border-[#EEF2F6] last:border-b-0"
-                      >
-                        <td className="px-4 py-3.5 font-bold text-[#1D4ED8]">현장 확인</td>
-                        <td className="px-4 py-3.5 font-semibold text-[#1E2124]">{item.label}</td>
-                        <td className="px-4 py-3.5 text-[#475569]">
-                          {item.reason || "최초 신고 및 AI 사전 검토 기준"}
-                        </td>
-                        <td className="px-4 py-3.5 text-[#334155]">실측 · 사진 증빙</td>
-                      </tr>
-                    ))
-                  ) : (
-                    [
-                      {
-                        cat: "농지 · 작물",
-                        task: "필지 경계 및 노지감귤(궁천 20년생) 경작면적 확인",
-                        reason: "최초 신고 2필지(총 4,950㎡) 위치·지번 대조",
-                        work: "현장 대조 · 10분",
-                      },
-                      {
-                        cat: "표본 실측",
-                        task: "필지 1 감귤밭 5등분 대표 5주 낙과·착과 카운트",
-                        reason: "농업재해 피해조사 보고요령 과수 표본 기준",
-                        work: "3면 촬영 · 25분",
-                      },
-                      {
-                        cat: "낙엽 · 파엽",
-                        task: "표본주 4가지 평균 낙엽·파엽률 육안 확인",
-                        reason: "감귤 동시 피해율 [낙과+(1-낙과)×낙엽] 산출",
-                        work: "가지별 실측 · 10분",
-                      },
-                      {
-                        cat: "농업시설",
-                        task: "필지 2 비닐하우스(1,650㎡) 피복 파손 면적 실측",
-                        reason: "신고서 피복 파손 650㎡ 및 2019년 설치 확인",
-                        work: "시설 촬영 · 15분",
-                      },
-                    ].map((row) => (
-                      <tr
-                        key={row.task}
-                        className="border-b border-[#EEF2F6] last:border-b-0"
-                      >
-                        <td className="px-4 py-3.5 font-bold text-[#1D4ED8]">{row.cat}</td>
-                        <td className="px-4 py-3.5 font-semibold text-[#1E2124]">{row.task}</td>
-                        <td className="px-4 py-3.5 text-[#475569]">{row.reason}</td>
-                        <td className="px-4 py-3.5 text-[#334155]">{row.work}</td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
-
-            <div className="rounded-xl border border-[#BFDBFE] bg-[#EFF6FF] p-4">
-              <div className="text-[13px] font-bold text-[#1D4ED8]">
-                신고 목록의 개별 사건 기준으로 현장 확인 항목을 관리합니다
-              </div>
-              <p className="mt-1 text-[13px] text-[#3B5998]">
-                현장조사반 모바일 앱으로 위 점검 항목과 예상 소요시간이 그대로 전달됩니다.
-              </p>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2.5 pt-1">
-              <button
-                type="button"
-                onClick={() => setView("allocation")}
-                className="inline-flex h-11 cursor-pointer items-center rounded-lg bg-[#256EF4] px-5 text-[14px] font-bold text-white hover:bg-[#1D56C8]"
-              >
-                조사팀 배치 현황 보기
-              </button>
-              <button
-                type="button"
-                onClick={() => setView("case-detail")}
-                className="inline-flex h-11 cursor-pointer items-center rounded-lg border border-[#CBD5E1] bg-white px-5 text-[14px] font-semibold text-[#334155] hover:bg-[#F8FAFC]"
-              >
-                사건 상세로 돌아가기
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* ================================================================
             05 / 05-A / 06 / 07 · 조사팀 배치 흐름
             ================================================================ */}
         {view === "allocation" && (
@@ -963,7 +654,58 @@ export function OfficialWorkspace({
         {/* ================================================================
             08 / 09 / 10-1·2·3 / 11 / 12 / 13 · 검산 · 조사대장 · 보고서 · NDMS
             ================================================================ */}
-        {view === "damage-calc" && (
+        {view === "ledger-draft" && (
+          <section className="mb-5 space-y-2.5">
+            <h2 className="text-[16px] font-bold text-[#1E2124]">농가별 농업피해 조사대장</h2>
+            <p className="text-[13px] text-[#58616A]">현장조사가 끝난 신고를 골라 조사대장을 작성합니다.</p>
+            <div className="overflow-x-auto rounded-xl border border-[#DCE3EC] bg-white">
+              <table className="w-full border-collapse text-left text-[13px]">
+                <thead>
+                  <tr className="border-b border-[#DCE3EC] bg-[#F4F6F9] text-[#1E2124]">
+                    <th className="px-4 py-3 font-bold">신고번호</th>
+                    <th className="px-4 py-3 font-bold">권역 · 작물</th>
+                    <th className="px-4 py-3 font-bold">상태</th>
+                    <th className="px-4 py-3 font-bold">조사대장</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {ledgerCases.map((row) => {
+                    const selected = row.reportNumber === activeCase?.reportNumber;
+                    return (
+                      <tr key={row.liveId} className={`border-b border-[#EEF2F6] last:border-b-0 ${selected ? "bg-[#EFF6FF]" : ""}`}>
+                        <td className="px-4 py-3">
+                          <Link href={detailHref(row)} className="font-bold text-[#1D4ED8] hover:underline">
+                            {row.reportNumber}
+                          </Link>
+                        </td>
+                        <td className="px-4 py-3 text-[#334155]">{row.regionCrop}</td>
+                        <td className="px-4 py-3 text-[#475569]">{STATUS_LABEL[row.status]}</td>
+                        <td className="px-4 py-3">
+                          <button
+                            type="button"
+                            onClick={() => setSelectedReportNumber(row.reportNumber)}
+                            className="cursor-pointer font-semibold text-[#1D4ED8] hover:underline"
+                          >
+                            {selected ? "작성 중" : "이 신고로 작성"}
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                  {ledgerCases.length === 0 && (
+                    <tr>
+                      <td colSpan={4} className="px-4 py-10 text-center text-[#64748B]">
+                        등록된 현장조사 결과가 없습니다.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        )}
+
+        {activeCase && ledgerForm && view === "damage-calc" && (
           <DamageCalcView
             activeCase={activeCase}
             fruitCounts={activeFruitCounts}
@@ -972,21 +714,28 @@ export function OfficialWorkspace({
           />
         )}
 
-        {view === "ledger-draft" && (
+        {activeCase && ledgerForm && view === "ledger-draft" && (
           <LedgerDraftView
             activeCase={activeCase}
+            detail={activeDetail}
             ledgerForm={ledgerForm}
             onChangeLedgerForm={handleChangeLedgerForm}
             onNavigate={(next) => setView(next)}
           />
         )}
 
-        {view === "ledger-confirm" && (
+        {activeCase && ledgerForm && view === "ledger-confirm" && (
           <LedgerConfirmPagesView
             activeCase={activeCase}
             ledgerForm={ledgerForm}
             onNavigate={(next) => setView(next)}
           />
+        )}
+
+        {!activeCase && (view === "damage-calc" || view === "ledger-confirm" || view === "ledger-done") && (
+          <p className="rounded-xl border border-[#DCE3EC] bg-white p-6 text-center text-[14px] text-[#64748B]">
+            현장조사가 끝난 신고가 없어 조사대장을 열 수 없습니다.
+          </p>
         )}
 
         {view === "recovery-report" && (
@@ -1005,7 +754,7 @@ export function OfficialWorkspace({
           />
         )}
 
-        {view === "ledger-done" && (
+        {activeCase && ledgerForm && view === "ledger-done" && (
           <LedgerDoneView
             activeCase={activeCase}
             ledgerForm={ledgerForm}
@@ -1028,7 +777,7 @@ export function OfficialWorkspace({
                   제주 농가 피해 지도 현황
                 </h1>
                 <p className="mt-1 text-[14px] text-[#58616A]">
-                  {disasterTitle} 피해 접수 농가({totalCount}건)의 밀집 구역과 현장조사 배정 현황을 지도에서 한눈에 확인합니다.
+                  제주 농가의 피해 신고({filteredMapCases.length}건)와 현장조사 배정 현황을 지도에서 확인합니다.
                 </p>
               </div>
               <button
@@ -1045,7 +794,7 @@ export function OfficialWorkspace({
             <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
               <div className="rounded-xl border border-[#DCE3EC] bg-white p-4">
                 <div className="text-[12px] font-bold text-[#1D4ED8]">전체 피해 접수</div>
-                <div className="mt-1.5 text-[24px] font-bold text-[#1E2124]">{totalCount}건</div>
+                <div className="mt-1.5 text-[24px] font-bold text-[#1E2124]">{filteredMapCases.length}건</div>
                 <div className="mt-1 text-[12px] text-[#64748B]">
                   {regionBreakdown.map((r) => `${r.region} ${r.count}`).join(" · ")}
                 </div>
@@ -1054,10 +803,10 @@ export function OfficialWorkspace({
               <div className="rounded-xl border border-[#DCE3EC] bg-white p-4">
                 <div className="text-[12px] font-bold text-[#DC2626]">접수 집중 구역</div>
                 <div className="mt-1.5 text-[24px] font-bold text-[#DC2626]">
-                  {topRegion.region} {topRegion.count}건
+                  {topRegion.count ? `${topRegion.region} ${topRegion.count}건` : "해당 없음"}
                 </div>
                 <div className="mt-1 text-[12px] text-[#64748B]">
-                  전체 접수 중 {topRegion.pct}%
+                  선택 조건의 신고 중 {topRegion.pct}%
                 </div>
               </div>
 
@@ -1067,7 +816,7 @@ export function OfficialWorkspace({
                   {ledgerWaitingCount}건
                 </div>
                 <div className="mt-1 text-[12px] text-[#64748B]">
-                  {primaryCase.reportNumber} · 현장 확인 완료
+                  {firstLedgerWaiting ? `${firstLedgerWaiting.reportNumber} · 현장 확인 완료` : "대기 중인 조사대장 없음"}
                 </div>
               </div>
 
@@ -1078,7 +827,7 @@ export function OfficialWorkspace({
               >
                 <div className="text-[12px] font-bold text-[#1D4ED8]">권역 배치안 보기 &rarr;</div>
                 <div className="mt-1.5 text-[24px] font-bold text-[#1E2124]">
-                  {teamSlots.length}팀 · {totalCount}건
+                  {teamSlots.length}팀 · {filteredMapCases.length}건
                 </div>
                 <div className="mt-1 text-[12px] text-[#475569]">
                   {regionBreakdown
@@ -1091,10 +840,32 @@ export function OfficialWorkspace({
             {/* Filter Strip */}
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#DCE3EC] bg-[#F7F8FA] px-4 py-2.5">
               <div className="flex items-center gap-2.5 text-[12px]">
-                <span className="font-bold text-[#475569]">접수 집계</span>
-                <span className="rounded-full border border-[#BFDBFE] bg-white px-3 py-1 font-bold text-[#1D4ED8]">
-                  우박 신고 {totalCount}건
-                </span>
+                <span className="font-bold text-[#475569]">재해 유형</span>
+                {(
+                  [
+                    { id: "ALL" as const, label: `전체 (${totalCount})` },
+                    ...disasterFilters.map((type) => ({
+                      id: type,
+                      label: `${disasterLabel(type)} (${allCases.filter((c) => disasterTypeOf(c) === type).length})`,
+                    })),
+                  ]
+                ).map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      setMapDisasterFilter(item.id);
+                      setSelectedMapCaseId(null);
+                    }}
+                    className={`cursor-pointer rounded-full border px-3 py-1 font-bold transition ${
+                      mapDisasterFilter === item.id
+                        ? "border-[#256EF4] bg-white text-[#1D4ED8]"
+                        : "border-transparent bg-transparent text-[#64748B] hover:text-[#1E2124]"
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                ))}
               </div>
 
               <div className="flex items-center gap-2 text-[12px]">
@@ -1139,7 +910,7 @@ export function OfficialWorkspace({
                   <JejuDamageMap
                     cases={mapCases}
                     selectedRegion={selectedMapRegion}
-                    selectedCaseId={selectedMapCase.reportNumber}
+                    selectedCaseId={selectedMapCase?.reportNumber ?? null}
                     onSelectRegion={(region) => setSelectedMapRegion(region)}
                     onSelectCase={(id) => setSelectedMapCaseId(id)}
                   />
@@ -1167,6 +938,7 @@ export function OfficialWorkspace({
 
               {/* Right Column: Selected Farm Detail + Regional Recommendation */}
               <div className="space-y-4">
+                {selectedMapCase ? (
                 <section className="rounded-xl border border-[#DCE3EC] bg-white p-5">
                   <div className="mb-3 flex items-center justify-between gap-2">
                     <h2 className="text-[15px] font-bold text-[#1E2124]">선택 농가 상세</h2>
@@ -1201,20 +973,24 @@ export function OfficialWorkspace({
                     <div className="flex justify-between gap-2">
                       <dt className="text-[#64748B]">예상 방문 소요</dt>
                       <dd className="text-right text-[#334155]">
-                        약 {selectedMapCase.estimatedMinutes}분 · 기존 조사계획
+                        약 {selectedMapCase.estimatedMinutes}분 (면적 기준 가정)
                       </dd>
                     </div>
                   </dl>
 
-                  <button
-                    type="button"
-                    onClick={() => openCaseDetail(selectedMapCase.reportNumber)}
+                  <Link
+                    href={detailHref(selectedMapCase)}
                     className="mt-4 flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#256EF4] text-[14px] font-bold text-white hover:bg-[#1D56C8]"
                   >
                     <DocumentOutlineIcon />
                     사건 상세 열기
-                  </button>
+                  </Link>
                 </section>
+                ) : (
+                  <p className="rounded-xl border border-[#DCE3EC] bg-white p-5 text-[13px] text-[#64748B]">
+                    선택한 권역에 해당하는 신고가 없습니다.
+                  </p>
+                )}
 
                 <section className="rounded-xl border border-[#DCE3EC] bg-white p-5">
                   <h2 className="mb-3.5 text-[15px] font-bold text-[#1E2124]">

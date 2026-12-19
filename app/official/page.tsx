@@ -17,10 +17,9 @@ async function OfficialLoader({ searchParams }: Pick<PageProps<"/official">, "se
   const real = reports.filter((r) => !r.farmerId.startsWith(VIRTUAL_FARMER_PREFIX));
   const cases = await Promise.all(
     real.map(async (report) => {
-      const [supplements, detail, plan, fruitCounts, documents] = await Promise.all([
+      const [supplements, detail, fruitCounts, documents] = await Promise.all([
         api.supplements(report.id).catch(() => []),
         api.report(report.id).catch(() => null),
-        api.inspectionPlan(report.id).catch(() => null),
         api.fruitCounts(report.id).catch(() => []),
         api.inspectionDocuments(report.id).catch(() => []),
       ]);
@@ -35,7 +34,6 @@ async function OfficialLoader({ searchParams }: Pick<PageProps<"/official">, "se
           symptoms: Array.from(new Set(findings.map(({ phenomenon }) => phenomenon))).join(" · "),
         },
         detail,
-        plan,
         fruitCounts,
         documents,
       };
@@ -49,9 +47,6 @@ async function OfficialLoader({ searchParams }: Pick<PageProps<"/official">, "se
   );
   const detailsByReport = Object.fromEntries(
     cases.filter(({ detail }) => detail != null).map(({ reportId, detail }) => [reportId, detail!]),
-  );
-  const plansByReport = Object.fromEntries(
-    cases.filter(({ plan }) => plan != null).map(({ reportId, plan }) => [reportId, plan!]),
   );
   const fruitCountsByReport = Object.fromEntries(
     cases.map(({ reportId, fruitCounts }) => [reportId, fruitCounts]),
@@ -70,7 +65,6 @@ async function OfficialLoader({ searchParams }: Pick<PageProps<"/official">, "se
       photoDamageByReport={photoDamageByReport}
       pendingSupplementReportIds={pendingSupplementReportIds}
       detailsByReport={detailsByReport}
-      plansByReport={plansByReport}
       fruitCountsByReport={fruitCountsByReport}
       documentsByReport={documentsByReport}
     />

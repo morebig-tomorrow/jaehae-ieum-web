@@ -1,8 +1,25 @@
 "use client";
 
-import { useState, type ChangeEvent } from "react";
+import Link from "next/link";
+import { useState, type ChangeEvent, type ReactNode } from "react";
+import { formatArea, formatDamageQuantity } from "../lib/format";
 import type { FruitCountRecord, ReportDetail } from "../lib/types";
-import type { LedgerFormState, OfficialCaseRow, OfficialView } from "./official-types";
+import {
+  formatLedgerM2,
+  ledgerDamageRate,
+  type LedgerFormState,
+  type OfficialCaseRow,
+  type OfficialView,
+} from "./official-types";
+
+/** 고정 예시 값이 섞인 화면 위에 붙인다. 가상 값과 실측 값을 구분해 보여주기 위함이다. */
+function ExampleValuesNotice({ children }: { children: ReactNode }) {
+  return (
+    <div className="rounded-xl border border-[#FDE68A] bg-[#FFFBEB] px-4 py-3 text-[13px] font-semibold text-[#92400E]">
+      {children}
+    </div>
+  );
+}
 
 function GreenCheckIcon({ size = 15 }: { size?: number }) {
   return (
@@ -80,8 +97,9 @@ export function DamageCalcView({
 }) {
   const zones = DEFAULT_SAMPLE_ZONES.map((fallback) => {
     const live = fruitCounts.find((c) => c.zoneNo === fallback.zoneNo);
-    const fallen = live?.confirmed?.fallenCount ?? live?.suggestion?.fallen_count ?? fallback.fallen;
-    const attached = live?.confirmed?.attachedCount ?? live?.suggestion?.attached_count ?? fallback.attached;
+    // 조사자가 확정한 값만 쓴다. AI 제안값은 확정 전이라 계산에 넣지 않는다.
+    const fallen = live?.confirmed?.fallenCount ?? fallback.fallen;
+    const attached = live?.confirmed?.attachedCount ?? fallback.attached;
     const total = fallen + attached;
     const fallenRate = total > 0 ? (fallen / total) * 100 : 0;
     return {
@@ -90,7 +108,7 @@ export function DamageCalcView({
       attached,
       fallenRate,
       leafRate: fallback.leafRate,
-      isLive: Boolean(live?.confirmed || live?.suggestion),
+      isLive: Boolean(live?.confirmed),
     };
   });
 
@@ -103,13 +121,13 @@ export function DamageCalcView({
   const concurrentRounded = Math.round(concurrentRaw);
 
   const parcel1Area = 3300;
-  const parcel2Area = Math.max(0, ledgerForm.cultivationAreaM2 - parcel1Area) || 1650;
+  const parcel2Area = Math.max(0, (ledgerForm.cultivationAreaM2 ?? 0) - parcel1Area) || 1650;
   const parcel1Converted = Math.round(parcel1Area * (concurrentRounded / 100));
   const parcel2Rate = 38;
   const parcel2Converted = Math.round(parcel2Area * (parcel2Rate / 100));
   const totalArea = parcel1Area + parcel2Area;
   const totalConverted = parcel1Converted + parcel2Converted;
-  const farmDamageRate = totalArea > 0 ? (totalConverted / totalArea) * 100 : 44.7;
+  const farmDamageRate = totalArea > 0 ? (totalConverted / totalArea) * 100 : 0;
   const farmDamageRateText = farmDamageRate.toFixed(1);
   const parcel1Share = Math.round((parcel1Converted / Math.max(1, totalConverted)) * 100);
   const parcel2Share = 100 - parcel1Share;
@@ -125,6 +143,7 @@ export function DamageCalcView({
 
   return (
     <div className="space-y-5">
+      <ExampleValuesNotice>표본 5구역 중 조사자 확정값이 없는 구역, 필지 2 면적·피해율은 화면 예시 값입니다. 확정값이 들어온 구역만 실측입니다.</ExampleValuesNotice>
       <div className="border-b border-[#E5E8EB] pb-2.5 text-[12px] text-[#64748B]">
         홈 &gt; 행정 업무 &gt; 피해율 검산 · {activeCase.reportNumber}
       </div>
@@ -182,7 +201,7 @@ export function DamageCalcView({
           <section className="rounded-xl border border-[#DCE3EC] bg-white p-5">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-[15px] font-bold text-[#1E2124]">
-                필지 1 ({activeCase.region} {activeCase.village ?? "남원리"} 123-4 · {activeCase.cropType}) 5등분 표본조사 검산표
+                필지 1 ({activeCase.location} · {activeCase.cropType}) 5등분 표본조사 검산표
               </h2>
               <span className="rounded-full bg-[#EFF6FF] px-3 py-1 text-[11px] font-bold text-[#1D4ED8]">
                 5구역 × 대표 1주 = 5주
@@ -459,13 +478,12 @@ export function DamageCalcView({
             >
               검산 완료 · 조사대장 확인
             </button>
-            <button
-              type="button"
-              onClick={() => onNavigate("case-detail")}
+            <Link
+              href={`/official/reports/${activeCase.liveId}`}
               className="flex h-11 w-full cursor-pointer items-center justify-center rounded-xl border border-[#CBD5E1] bg-white text-[14px] font-semibold text-[#334155] hover:bg-[#F8FAFC]"
             >
               사건 상세로 돌아가기
-            </button>
+            </Link>
           </div>
         </div>
       </div>
@@ -478,19 +496,19 @@ export function DamageCalcView({
    ============================================================================ */
 export function LedgerDraftView({
   activeCase,
+  detail,
   ledgerForm,
   onChangeLedgerForm,
   onNavigate,
 }: {
   activeCase: OfficialCaseRow;
+  detail: ReportDetail | null;
   ledgerForm: LedgerFormState;
   onChangeLedgerForm: (patch: Partial<LedgerFormState>) => void;
   onNavigate: (view: OfficialView) => void;
 }) {
-  const rate =
-    ledgerForm.cultivationAreaM2 > 0
-      ? ((ledgerForm.convertedDamageM2 / ledgerForm.cultivationAreaM2) * 100).toFixed(1)
-      : "44.7";
+  const rate = ledgerDamageRate(ledgerForm);
+  const damageItems = detail?.report.damageItems ?? [];
 
   const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -651,9 +669,12 @@ export function LedgerDraftView({
               <span className="text-[12px] font-semibold text-[#475569]">경작면적 A (소계)*</span>
               <input
                 type="number"
-                value={ledgerForm.cultivationAreaM2}
+                value={ledgerForm.cultivationAreaM2 ?? ""}
+                placeholder="미확인"
                 onChange={(e) =>
-                  onChangeLedgerForm({ cultivationAreaM2: Math.max(0, Number(e.target.value) || 0) })
+                  onChangeLedgerForm({
+                    cultivationAreaM2: e.target.value === "" ? null : Math.max(0, Number(e.target.value) || 0),
+                  })
                 }
                 className="mt-1.5 h-10 w-full rounded-lg border border-[#D4DCE4] bg-[#F8FAFC] px-3 text-[13px] font-semibold text-[#1E2124] focus:border-[#256EF4] focus:bg-white focus:outline-none"
               />
@@ -662,9 +683,12 @@ export function LedgerDraftView({
               <span className="text-[12px] font-semibold text-[#475569]">수확불가 환산면적 B*</span>
               <input
                 type="number"
-                value={ledgerForm.convertedDamageM2}
+                value={ledgerForm.convertedDamageM2 ?? ""}
+                placeholder="미확인"
                 onChange={(e) =>
-                  onChangeLedgerForm({ convertedDamageM2: Math.max(0, Number(e.target.value) || 0) })
+                  onChangeLedgerForm({
+                    convertedDamageM2: e.target.value === "" ? null : Math.max(0, Number(e.target.value) || 0),
+                  })
                 }
                 className="mt-1.5 h-10 w-full rounded-lg border border-[#D4DCE4] bg-[#F8FAFC] px-3 text-[13px] font-semibold text-[#1E2124] focus:border-[#256EF4] focus:bg-white focus:outline-none"
               />
@@ -705,39 +729,34 @@ export function LedgerDraftView({
               3. 경작지별 피해상황 · 소유/임차 (1쪽)
             </h2>
             <span className="rounded-full bg-[#EFF6FF] px-2.5 py-0.5 text-[11px] font-bold text-[#1D4ED8]">
-              필지 2건 입력됨
+              신고 항목 {damageItems.length}건
             </span>
           </div>
 
           <div className="space-y-2.5">
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#E5E9F0] bg-[#F8FAFC] px-3.5 py-3 text-[13px]">
-              <div className="flex items-center gap-2">
-                <span className="rounded bg-[#E2E8F0] px-2 py-0.5 text-[11px] font-bold text-[#334155]">
-                  소유 · 전
-                </span>
+            {damageItems.map((item) => (
+              <div
+                key={item.itemNo}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#E5E9F0] bg-[#F8FAFC] px-3.5 py-3 text-[13px]"
+              >
                 <span className="font-medium text-[#1E2124]">
-                  {activeCase.region} {activeCase.village ?? "남원리"} 123-4 · 3,300㎡ · {activeCase.cropType}
+                  {item.itemNo}. {item.facilityName} · 전체 {formatArea(item.totalAreaM2)} · {activeCase.location}
+                </span>
+                <span className="font-bold text-[#1D4ED8]">
+                  신고 {formatDamageQuantity(item.reportedQuantity)} · 현장 확인값은 조사 결과로 입력
                 </span>
               </div>
-              <span className="font-bold text-[#1D4ED8]">동시 48% · 환산 1,584㎡</span>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#E5E9F0] bg-[#F8FAFC] px-3.5 py-3 text-[13px]">
-              <div className="flex items-center gap-2">
-                <span className="rounded bg-[#E2E8F0] px-2 py-0.5 text-[11px] font-bold text-[#334155]">
-                  소유 · 전
-                </span>
-                <span className="font-medium text-[#1E2124]">
-                  {activeCase.region} {activeCase.village ?? "남원리"} 125-1 · 1,650㎡ · 하우스감귤
-                </span>
-              </div>
-              <span className="font-bold text-[#1D4ED8]">피해율 38% · 환산 627㎡</span>
-            </div>
+            ))}
+            {damageItems.length === 0 && (
+              <p className="rounded-lg border border-[#E5E9F0] bg-[#F8FAFC] px-3.5 py-3 text-[13px] text-[#64748B]">
+                신고된 피해 항목 정보를 불러오지 못했습니다.
+              </p>
+            )}
           </div>
 
           <p className="mt-3 text-[12px] text-[#64748B]">
-            ※ 현장 검산 합계: 경작 A {ledgerForm.cultivationAreaM2.toLocaleString("ko-KR")}㎡ · 환산 B{" "}
-            {ledgerForm.convertedDamageM2.toLocaleString("ko-KR")}㎡ · 농가 피해율 {rate}%
+            ※ 현장 검산 합계: 경작 A {formatLedgerM2(ledgerForm.cultivationAreaM2)}㎡ · 환산 B{" "}
+            {formatLedgerM2(ledgerForm.convertedDamageM2)}㎡ · 농가 피해율 {rate}%
           </p>
         </section>
       </div>
@@ -879,10 +898,7 @@ export function LedgerConfirmPagesView({
   onNavigate: (view: OfficialView) => void;
 }) {
   const [page, setPage] = useState<1 | 2 | 3>(1);
-  const rate =
-    ledgerForm.cultivationAreaM2 > 0
-      ? ((ledgerForm.convertedDamageM2 / ledgerForm.cultivationAreaM2) * 100).toFixed(1)
-      : "44.7";
+  const rate = ledgerDamageRate(ledgerForm);
 
   return (
     <div className="space-y-5">
@@ -997,10 +1013,10 @@ export function LedgerConfirmPagesView({
                     <tr>
                       <td className="border border-[#334155] bg-[#F8FAFC] py-1 font-semibold">소계</td>
                       <td className="border border-[#334155] py-1 font-bold text-[#1D4ED8]">
-                        {ledgerForm.cultivationAreaM2.toLocaleString("ko-KR")} ㎡
+                        {formatLedgerM2(ledgerForm.cultivationAreaM2)} ㎡
                       </td>
                       <td className="border border-[#334155] py-1 font-bold text-[#1D4ED8]">
-                        {ledgerForm.convertedDamageM2.toLocaleString("ko-KR")} ㎡
+                        {formatLedgerM2(ledgerForm.convertedDamageM2)} ㎡
                       </td>
                       <td className="border border-[#334155] py-1 font-bold text-[#1D4ED8]">{rate}%</td>
                       <td className="border border-[#334155] py-1 font-semibold text-[#1D4ED8]">
@@ -1010,10 +1026,10 @@ export function LedgerConfirmPagesView({
                     <tr>
                       <td className="border border-[#334155] bg-[#F8FAFC] py-1">소유</td>
                       <td className="border border-[#334155] py-1 text-[#1D4ED8]">
-                        {ledgerForm.cultivationAreaM2.toLocaleString("ko-KR")}
+                        {formatLedgerM2(ledgerForm.cultivationAreaM2)}
                       </td>
                       <td className="border border-[#334155] py-1 text-[#1D4ED8]">
-                        {ledgerForm.convertedDamageM2.toLocaleString("ko-KR")}
+                        {formatLedgerM2(ledgerForm.convertedDamageM2)}
                       </td>
                       <td className="border border-[#334155] py-1 text-[#1D4ED8]">{rate}%</td>
                       <td className="border border-[#334155] py-1 text-[#64748B]">농축산경영자금</td>
@@ -1047,15 +1063,15 @@ export function LedgerConfirmPagesView({
                       <td className="border border-[#334155] bg-[#F8FAFC] py-1 font-semibold">계</td>
                       <td className="border border-[#334155] py-1">-</td>
                       <td className="border border-[#334155] py-1 font-bold text-[#1D4ED8]">
-                        {ledgerForm.cultivationAreaM2.toLocaleString("ko-KR")}
+                        {formatLedgerM2(ledgerForm.cultivationAreaM2)}
                       </td>
                       <td className="border border-[#334155] py-1">감귤 2필지</td>
                       <td className="border border-[#334155] py-1 font-bold text-[#1D4ED8]">{rate}%</td>
                       <td className="border border-[#334155] py-1 font-bold text-[#1D4ED8]">
-                        {ledgerForm.convertedDamageM2.toLocaleString("ko-KR")}
+                        {formatLedgerM2(ledgerForm.convertedDamageM2)}
                       </td>
                       <td className="border border-[#334155] py-1 font-bold text-[#1D4ED8]">
-                        {ledgerForm.convertedDamageM2.toLocaleString("ko-KR")}
+                        {formatLedgerM2(ledgerForm.convertedDamageM2)}
                       </td>
                     </tr>
                     <tr>
@@ -1253,8 +1269,8 @@ export function LedgerConfirmPagesView({
                 <div className="flex justify-between gap-2">
                   <span className="text-[#64748B]">면적(A/B)</span>
                   <span className="font-bold text-[#1E2124]">
-                    {ledgerForm.cultivationAreaM2.toLocaleString("ko-KR")}/
-                    {ledgerForm.convertedDamageM2.toLocaleString("ko-KR")}㎡
+                    {formatLedgerM2(ledgerForm.cultivationAreaM2)}/
+                    {formatLedgerM2(ledgerForm.convertedDamageM2)}㎡
                   </span>
                 </div>
                 <p className="pt-1 text-[12px] text-[#64748B]">
@@ -1336,6 +1352,7 @@ export function RecoveryReportView({
 
   return (
     <div className="space-y-5">
+      <ExampleValuesNotice>복구비 금액과 분담 비율은 서식 예시 값입니다. 실제 집계 값이 아닙니다.</ExampleValuesNotice>
       <div className="border-b border-[#E5E8EB] pb-2.5 text-[12px] text-[#64748B]">
         홈 &gt; 행정 업무 &gt; 조사대장 &gt; 복구비 소요내역 및 시·군 보고
       </div>
@@ -1594,6 +1611,7 @@ export function SituationReportView({
 
   return (
     <div className="space-y-5">
+      <ExampleValuesNotice>상황보고의 인력·건수·금액 중 신고 목록에서 오지 않은 값은 서식 예시 값입니다.</ExampleValuesNotice>
       <div className="border-b border-[#E5E8EB] pb-2.5 text-[12px] text-[#64748B]">
         홈 &gt; 행정 업무 &gt; 조사대장 &gt; 복구비 소요내역 &gt; 상황 보고 · 관외출입 상세
       </div>
@@ -1856,10 +1874,7 @@ export function LedgerDoneView({
   ledgerForm: LedgerFormState;
   onNavigate: (view: OfficialView) => void;
 }) {
-  const rate =
-    ledgerForm.cultivationAreaM2 > 0
-      ? ((ledgerForm.convertedDamageM2 / ledgerForm.cultivationAreaM2) * 100).toFixed(1)
-      : "44.7";
+  const rate = ledgerDamageRate(ledgerForm);
 
   return (
     <div className="space-y-5">
@@ -1883,19 +1898,18 @@ export function LedgerDoneView({
         </div>
         <p className="mt-2 text-[13px] font-medium text-[#166534]">
           {activeCase.reportNumber} · 현장 환산면적{" "}
-          {ledgerForm.convertedDamageM2.toLocaleString("ko-KR")}㎡ (농가단위 피해율 {rate}%) · 읍·면·동 보관 및 NDMS 전산 확정이 완료되었습니다.
+          {formatLedgerM2(ledgerForm.convertedDamageM2)}㎡ (농가단위 피해율 {rate}%) · 읍·면·동 보관 및 NDMS 전산 확정이 완료되었습니다.
         </p>
       </section>
 
       <div className="flex flex-wrap items-center gap-3">
-        <button
-          type="button"
-          onClick={() => onNavigate("case-detail")}
+        <Link
+          href={`/official/reports/${activeCase.liveId}`}
           className="inline-flex h-11 cursor-pointer items-center gap-2 rounded-lg bg-[#256EF4] px-5 text-[14px] font-bold text-white hover:bg-[#1D56C8]"
         >
           <DocumentIcon />
           신고 상세 보기
-        </button>
+        </Link>
         <button
           type="button"
           onClick={() => onNavigate("dashboard")}

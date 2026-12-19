@@ -105,9 +105,7 @@ export function AllocationOverviewView({
   const inspectedCount = cases.filter(
     (c) => c.status === "INSPECTED" || c.status === "CONFIRMED",
   ).length;
-  const displayInspected = Math.max(inspectedCount, cases.length > 0 ? 1 : 0);
-  const pendingLedgerCount = Math.max(1, cases.filter((c) => c.reviewTone === "amber").length);
-  const primaryCase = cases.find((c) => !c.virtual) ?? cases[0];
+  const pendingLedgerCases = cases.filter((c) => c.status === "INSPECTED");
 
   const regionCounts = MAP_REGION_NAMES.map((region) => ({
     region,
@@ -166,13 +164,18 @@ export function AllocationOverviewView({
         <div className="rounded-xl border border-[#BFDBFE] bg-[#EFF6FF] p-4">
           <div className="text-[12px] font-bold text-[#1D4ED8]">현장조사 진행 연계</div>
           <div className="mt-1.5 text-[24px] font-bold tracking-tight text-[#1D4ED8]">
-            {displayInspected}건 완료 · {pendingLedgerCount}건 대기
+            {inspectedCount}건 완료 · {pendingLedgerCases.length}건 대기
           </div>
           <div className="mt-0.5 text-[12px] text-[#3B6AC9]">
-            {primaryCase?.reportNumber ?? "JEJU-2026-0001"} · 조사대장 확인 대기
+            {pendingLedgerCases[0]
+              ? `${pendingLedgerCases[0].reportNumber} · 조사대장 확인 대기`
+              : "조사대장 확인 대기 없음"}
           </div>
           <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-[#DBEAFE]">
-            <div className="h-full w-[64%] rounded-full bg-[#256EF4]" />
+            <div
+              className="h-full rounded-full bg-[#256EF4]"
+              style={{ width: `${totalAssigned > 0 ? Math.round((inspectedCount / totalAssigned) * 100) : 0}%` }}
+            />
           </div>
         </div>
       </div>
@@ -580,7 +583,7 @@ export function AllocationEditView({
                   <dd className="text-right font-semibold text-[#1E2124]">
                     {selectedEntry.row.cultivationAreaM2
                       ? `${selectedEntry.row.cultivationAreaM2.toLocaleString("ko-KR")}㎡`
-                      : "3,300㎡"}
+                      : "미확인"}
                   </dd>
                 </div>
                 <div className="flex justify-between gap-3">
@@ -764,10 +767,10 @@ export function AllocationReviewOrDoneView({
   );
   const totalAssigned = cases.length;
   const totalOfficers = teamSlots.reduce((sum, t) => sum + t.officerCount, 0);
-  const inspectedCount = Math.max(
-    1,
-    cases.filter((c) => c.status === "INSPECTED" || c.status === "CONFIRMED").length,
-  );
+  const inspectedCount = cases.filter(
+    (c) => c.status === "INSPECTED" || c.status === "CONFIRMED",
+  ).length;
+  const firstLedgerWaiting = cases.find((c) => c.status === "INSPECTED");
   const unassignedCount = (byTeam.get(UNASSIGNED_TEAM_ID) ?? []).length;
 
   const regionSummary = MAP_REGION_NAMES.map(
@@ -985,12 +988,14 @@ export function AllocationReviewOrDoneView({
                 <>
                   <li className="flex items-start gap-2">
                     <CheckCircleIcon color="#16A34A" size={16} />
-                    <span>조사 1팀 주요 농가 현장조사 및 표본 산정 연계 완료</span>
+                    <span>팀별 방문 목록을 현장조사 모바일에 전달</span>
                   </li>
                   <li className="flex items-start gap-2">
                     <CheckCircleIcon color="#16A34A" size={16} />
                     <span>
-                      {cases.find((c) => !c.virtual)?.reportNumber ?? "JEJU-2026-0001"} 조사대장 검토 대기
+                      {firstLedgerWaiting
+                        ? `${firstLedgerWaiting.reportNumber} 조사대장 검토 대기`
+                        : "조사대장 검토 대기 없음"}
                     </span>
                   </li>
                   <li className="flex items-start gap-2">

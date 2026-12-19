@@ -18,8 +18,6 @@ export type OfficialView =
   | "map"
   | "reports"
   | "reports-withdrawn"
-  | "case-detail"
-  | "plan"
   | "allocation"
   | "allocation-edit"
   | "allocation-confirm"
@@ -43,11 +41,12 @@ export type OfficialCaseRow = {
   cultivationAreaM2: number | null;
   damageAreaM2: number | null;
   symptoms: string;
-  reviewLabel: "접수 확인" | "검토 완료" | "자료 확인";
+  reviewLabel: "보완 검토" | "검토 완료" | "접수 완료";
   reviewTone: "amber" | "green" | "neutral";
   assignmentLabel: string;
   status: Report["status"];
-  liveId?: number;
+  liveId: number;
+  disasterEventId: number;
   virtual: boolean;
   photoDamageStatus: PhotoDamageStatus;
   farmerName: string;
@@ -86,8 +85,8 @@ export type LedgerFormState = {
   familySummary: string;
   studentSummary: string;
   officerSignatures: string;
-  cultivationAreaM2: number;
-  convertedDamageM2: number;
+  cultivationAreaM2: number | null;
+  convertedDamageM2: number | null;
   ownershipSummary: string;
   policyLoanSummary: string;
   livestockStatus: string;
@@ -155,21 +154,6 @@ export const TEAM_STYLE_PRESETS = [
   },
 ] as const;
 
-export const FARMER_DEMO_NAMES = [
-  "홍길동",
-  "한○○",
-  "양○○",
-  "김영수",
-  "고○○",
-  "장○○",
-  "부○○",
-  "송○○",
-  "강○○",
-  "정○○",
-  "현○○",
-  "오○○",
-] as const;
-
 export const REASSIGN_REASONS = [
   "이동 동선 조정",
   "조사 시간 조정",
@@ -191,21 +175,13 @@ export function buildTeamSlots(teams: Team[]): TeamSlotMeta[] {
     return 3;
   };
 
-  const source =
-    teams.length > 0
-      ? teams
-          .slice(0, 5)
-          .toSorted(
-            (a, b) =>
-              regionRank(a.permittedRegions[0]) - regionRank(b.permittedRegions[0]) ||
-              a.id - b.id,
-          )
-      : TEAM_STYLE_PRESETS.slice(0, 5).map((preset, idx) => ({
-          id: idx + 1,
-          name: `조사 ${idx + 1}팀`,
-          availableMinutes: 480,
-          permittedRegions: [preset.region],
-        }));
+  // 팀 데이터가 없으면 팀을 지어내지 않고 빈 목록을 돌려준다.
+  const source = teams
+    .slice(0, 5)
+    .toSorted(
+      (a, b) =>
+        regionRank(a.permittedRegions[0]) - regionRank(b.permittedRegions[0]) || a.id - b.id,
+    );
 
   return source.map((team, idx) => {
     const preset = TEAM_STYLE_PRESETS[idx % TEAM_STYLE_PRESETS.length];
@@ -237,86 +213,16 @@ export function buildOfficialCases(
     .filter((r) => r.status !== "DRAFT" && r.reportNumber)
     .toSorted((a, b) => (a.reportNumber ?? "").localeCompare(b.reportNumber ?? ""));
 
-  if (submitted.length === 0) {
-    return [
-      {
-        reportNumber: "JEJU-2026-0001",
-        region: "남원읍",
-        cropType: "노지감귤",
-        regionCrop: "남원읍 · 노지감귤",
-        location: "서귀포시 남원읍 남원리 123-4",
-        village: "남원리",
-        reportedDate: "12월 7일",
-        estimatedArea: "1,650㎡",
-        cultivationAreaM2: 4950,
-        damageAreaM2: 1650,
-        symptoms: "우박 낙과 · 파엽 · 하우스 비닐 파손",
-        reviewLabel: "접수 확인",
-        reviewTone: "amber",
-        assignmentLabel: "현장조사 완료 · 1팀",
-        status: "INSPECTED",
-        virtual: false,
-        photoDamageStatus: "OBSERVED",
-        farmerName: "홍길동",
-        estimatedMinutes: 60,
-      },
-      {
-        reportNumber: "JEJU-2026-0002",
-        region: "성산읍",
-        cropType: "월동무",
-        regionCrop: "성산읍 · 월동무",
-        location: "서귀포시 성산읍 신산리 421",
-        village: "신산리",
-        reportedDate: "12월 8일",
-        estimatedArea: "720㎡",
-        cultivationAreaM2: 2400,
-        damageAreaM2: 720,
-        symptoms: "잎 손상 · 표면 상처",
-        reviewLabel: "검토 완료",
-        reviewTone: "green",
-        assignmentLabel: "배정 완료",
-        status: "ASSIGNED",
-        virtual: false,
-        photoDamageStatus: "OBSERVED",
-        farmerName: "한○○",
-        estimatedMinutes: 45,
-      },
-      {
-        reportNumber: "JEJU-2026-0003",
-        region: "표선면",
-        cropType: "노지감귤",
-        regionCrop: "표선면 · 노지감귤",
-        location: "서귀포시 표선면 표선리 119",
-        village: "표선리",
-        reportedDate: "12월 9일",
-        estimatedArea: "540㎡",
-        cultivationAreaM2: 1800,
-        damageAreaM2: 540,
-        symptoms: "과피 상처 · 낙과",
-        reviewLabel: "자료 확인",
-        reviewTone: "neutral",
-        assignmentLabel: "조사 대기",
-        status: "SUBMITTED",
-        virtual: false,
-        photoDamageStatus: "SUSPECTED",
-        farmerName: "양○○",
-        estimatedMinutes: 40,
-      },
-    ];
-  }
-
-  return submitted.map((r, idx) => {
+  return submitted.map((r) => {
     const isVirtual = r.farmerId.startsWith(VIRTUAL_FARMER_PREFIX);
     const hasPending = pendingSupplementReportIds.includes(r.id);
-    let reviewLabel: OfficialCaseRow["reviewLabel"] = "자료 확인";
+    // 검토 상태는 실제 데이터로만 정한다: 보완 자료 대기, 현장조사 이후, 그 밖의 접수.
+    let reviewLabel: OfficialCaseRow["reviewLabel"] = "접수 완료";
     let reviewTone: OfficialCaseRow["reviewTone"] = "neutral";
-    if (r.status === "CONFIRMED" || r.status === "INSPECTED") {
-      reviewLabel = "검토 완료";
-      reviewTone = "green";
-    } else if (!isVirtual || hasPending || idx === 0) {
-      reviewLabel = "접수 확인";
+    if (hasPending) {
+      reviewLabel = "보완 검토";
       reviewTone = "amber";
-    } else if (idx % 3 === 1) {
+    } else if (r.status === "CONFIRMED" || r.status === "INSPECTED") {
       reviewLabel = "검토 완료";
       reviewTone = "green";
     }
@@ -333,11 +239,12 @@ export function buildOfficialCases(
               : "조사 대기";
 
     const region = r.region ?? "남원읍";
-    const cropType = r.cropType ?? "노지감귤";
+    const cropType = r.cropType ?? "작물 미입력";
     const photoInfo = photoDamageByReport[r.id];
 
     return {
       reportNumber: r.reportNumber ?? `JEJU-${r.id}`,
+      disasterEventId: r.disasterEventId,
       region,
       cropType,
       regionCrop: `${region} · ${cropType}`,
@@ -347,15 +254,16 @@ export function buildOfficialCases(
       estimatedArea: formatArea(r.initialDamageAreaM2),
       cultivationAreaM2: r.cultivationAreaM2,
       damageAreaM2: r.initialDamageAreaM2,
-      symptoms: photoInfo?.symptoms || "우박 낙과 · 과피 상처",
+      symptoms: photoInfo?.symptoms || "미확인",
       reviewLabel,
       reviewTone,
       assignmentLabel,
       status: r.status,
       liveId: r.id,
       virtual: isVirtual,
-      photoDamageStatus: photoInfo?.status ?? (idx % 4 === 0 ? "OBSERVED" : idx % 4 === 1 ? "SUSPECTED" : "UNKNOWN"),
-      farmerName: !isVirtual ? "홍길동" : FARMER_DEMO_NAMES[(idx + 1) % FARMER_DEMO_NAMES.length],
+      photoDamageStatus: photoInfo?.status ?? "UNKNOWN",
+      // 신고 데이터에 신고인 이름이 없어 이름을 지어내지 않는다.
+      farmerName: isVirtual ? `가상 농가 ${r.farmerId.slice(VIRTUAL_FARMER_PREFIX.length)}` : "신고인 미확인",
       estimatedMinutes: r.initialDamageAreaM2 != null && r.initialDamageAreaM2 >= 1500 ? 60 : 45,
     };
   });
@@ -482,45 +390,53 @@ export function buildDefaultLedgerForm(
   disasterTitle: string,
 ): LedgerFormState {
   const latestDoc = activeDocuments[activeDocuments.length - 1];
-  const cultArea = activeDetail?.report.cultivationAreaM2 ?? activeCase.cultivationAreaM2 ?? 4950;
-  const totalCultArea = cultArea >= 4000 ? cultArea : 4950;
+  const cultArea = activeDetail?.report.cultivationAreaM2 ?? activeCase.cultivationAreaM2 ?? null;
 
-  // 실측 표본 데이터 기반 피해율 계산 (없으면 표준 시연값 44.7% · 2,211㎡)
+  // 현장 확인 피해면적: 조사대장 문서 값, 없으면 확정된 표본 카운트로 계산한다. 둘 다 없으면 미확인.
   const confirmedCounts = activeFruitCounts.filter((c) => c.confirmed != null);
-  let convertedM2 = latestDoc?.content.inspection?.inspectedDamageAreaM2 ?? 2211;
-  if (confirmedCounts.length > 0) {
+  let convertedM2: number | null = latestDoc?.content.inspection?.inspectedDamageAreaM2 ?? null;
+  if (convertedM2 == null && confirmedCounts.length > 0 && cultArea != null) {
     const avgFallenRate =
       confirmedCounts.reduce((acc, c) => {
         const f = c.confirmed?.fallenCount ?? 0;
         const a = c.confirmed?.attachedCount ?? 0;
         return acc + (f + a > 0 ? f / (f + a) : 0);
       }, 0) / confirmedCounts.length;
-    const concurrentRate = Math.min(1, avgFallenRate + (1 - avgFallenRate) * 0.25);
-    convertedM2 = Math.round(totalCultArea * concurrentRate);
+    convertedM2 = Math.round(cultArea * avgFallenRate);
   }
 
+  // 확인되지 않은 항목은 빈칸으로 두고 담당자가 채운다.
   return {
-    disasterNamePeriod: `2026.12.06 ${disasterTitle.replace(/^2026년\s*12월\s*/, "서귀포시 ")}`,
-    inspectionDate: "2026. 12. 13.",
+    disasterNamePeriod: disasterTitle,
+    inspectionDate: "",
     farmerName: activeCase.farmerName,
-    residentIdMasked: "750101-1******",
-    address: activeCase.location.includes("가상")
-      ? "서귀포시 남원읍 남원리 123-4"
-      : activeCase.location,
-    familySummary: "계 3명 (남 2 · 여 1)",
-    studentSummary: "계 0명 (해당 없음)",
-    officerSignatures: "읍·면·동장 김○○ · 공무원 이○○",
-    cultivationAreaM2: totalCultArea,
+    residentIdMasked: "",
+    address: activeCase.location,
+    familySummary: "",
+    studentSummary: "",
+    officerSignatures: "",
+    cultivationAreaM2: cultArea,
     convertedDamageM2: convertedM2,
-    ownershipSummary: `소유 ${totalCultArea.toLocaleString("ko-KR")}㎡ · 임차 0㎡`,
-    policyLoanSummary: "계 15,000 천원 (농축산경영자금)",
-    livestockStatus: "해당 없음 (감귤 과수 농가)",
-    livestockAmount: "0 마리 / 0 천원",
-    facilitySummary: "비닐하우스 · 남원리 125-1",
-    facilityInstalled: "1,650 ㎡ / 2019년",
-    facilityDamage: "650㎡ (39%) · 1,240만원",
+    ownershipSummary: "",
+    policyLoanSummary: "",
+    livestockStatus: "",
+    livestockAmount: "",
+    facilitySummary: "",
+    facilityInstalled: "",
+    facilityDamage: "",
     uploadedPdfName: null,
   };
+}
+
+/** 면적 숫자를 표시한다. 값이 없으면 0이 아니라 미확인으로 보여준다. */
+export function formatLedgerM2(value: number | null) {
+  return value == null ? "미확인" : value.toLocaleString("ko-KR");
+}
+
+/** 농가 피해율(%) 문자열. 면적 중 하나라도 없으면 미확인. */
+export function ledgerDamageRate(form: Pick<LedgerFormState, "cultivationAreaM2" | "convertedDamageM2">) {
+  const { cultivationAreaM2: a, convertedDamageM2: b } = form;
+  return a != null && b != null && a > 0 ? ((b / a) * 100).toFixed(1) : "미확인";
 }
 
 export type SharedCaseContext = {
