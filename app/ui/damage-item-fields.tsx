@@ -19,14 +19,14 @@ export function DamageItemFields({
   }
 
   return (
-    <fieldset className="space-y-3">
-      <legend className="section-heading">피해 항목</legend>
+    <fieldset id="damage-items" className="space-y-3">
+      <legend className="section-heading">피해 내용 · {numbers.length} / 10건</legend>
       <input type="hidden" name="damageItemsPresent" value="true" />
       {numbers.map((no) => {
         const item = items.find(({ itemNo }) => itemNo === no);
         return (
-          <fieldset key={no} className="space-y-3 rounded-xl border border-[var(--line)] p-3">
-            <legend>피해 항목 {no}</legend>
+          <fieldset key={no} className="space-y-3 rounded-xl border border-[var(--line)] bg-white p-3">
+            <legend className="px-1.5 font-bold">피해 {no}{item?.facilityName && ` · ${item.facilityName}`}</legend>
             <Field label="시설명">
               <input name={`facilityName${no}`} maxLength={100} required
                 defaultValue={values?.[`facilityName${no}`] ?? item?.facilityName} className={inputClass} />

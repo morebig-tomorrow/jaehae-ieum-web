@@ -84,6 +84,9 @@ export function VoiceDescriptionField({
   placeholder = "예: 우박으로 감귤 껍질에 상처가 생기고 일부 떨어졌어요",
   rows = 3,
   defaultValue = "",
+  value,
+  onValueChange,
+  includeName = true,
   allowedSymptoms,
   onAutoSymptoms,
 }: {
@@ -92,12 +95,21 @@ export function VoiceDescriptionField({
   placeholder?: string;
   rows?: number;
   defaultValue?: string;
+  value?: string;
+  onValueChange?: (next: string) => void;
+  includeName?: boolean;
   allowedSymptoms?: readonly string[];
   onAutoSymptoms?: (symptoms: string[]) => void;
 }) {
   const supported = useSyncExternalStore(emptySubscribe, hasSpeechRecognition, () => false);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
-  const [text, setText] = useState(defaultValue);
+  const [internalText, setInternalText] = useState(defaultValue);
+  const text = value ?? internalText;
+  const setTextValue = (updater: string | ((prev: string) => string)) => {
+    const next = typeof updater === "function" ? updater(text) : updater;
+    if (value === undefined) setInternalText(next);
+    onValueChange?.(next);
+  };
   const [interim, setInterim] = useState("");
   const [listening, setListening] = useState(false);
   const [status, setStatus] = useState("");
@@ -139,7 +151,7 @@ export function VoiceDescriptionField({
       }
       setInterim(interimChunk);
       if (finalChunk) {
-        setText((prev) => (prev.trim() ? `${prev.trim()} ${finalChunk}` : finalChunk));
+        setTextValue((prev) => (prev.trim() ? `${prev.trim()} ${finalChunk}` : finalChunk));
         setInterim("");
         const matched = extractSymptomsFromSpeech(finalChunk, allowedSymptoms);
         if (matched.length > 0 && onAutoSymptoms) {
@@ -203,10 +215,10 @@ export function VoiceDescriptionField({
 
       <textarea
         id="description-input"
-        name="description"
+        name={includeName ? "description" : undefined}
         rows={rows}
         value={text}
-        onChange={(event) => setText(event.target.value)}
+        onChange={(event) => setTextValue(event.target.value)}
         placeholder={placeholder}
         className={inputClass}
       />

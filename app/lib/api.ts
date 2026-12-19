@@ -10,6 +10,9 @@ import type {
   Clock,
   Disaster,
   Evidence,
+  InspectionPlan,
+  InspectionInput,
+  InspectionDocument,
   Observation,
   Report,
   ReportDetail,
@@ -49,7 +52,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       problem?.detail ?? `요청을 처리하지 못했습니다. (${response.status})`,
     );
   }
-  return response.json() as Promise<T>;
+  return response.status === 204 ? undefined as T : response.json() as Promise<T>;
 }
 
 function json(method: string, body?: unknown, idempotencyKey?: string): RequestInit {
@@ -72,6 +75,20 @@ export const api = {
     request<Allocation>("/allocations", json("POST", { urgentReportIds: [] }, idempotencyKey)),
   confirmAllocation: (id: number) => request<Allocation>(`/allocations/${id}/confirm`, json("POST")),
   supplements: (reportId: number) => request<Supplement[]>(`/reports/${reportId}/supplements`),
+  reviewSupplement: (id: number, reviewStatus: Exclude<Supplement["reviewStatus"], "PENDING">) =>
+    request<Supplement>(`/supplements/${id}`, json("PATCH", { reviewStatus })),
+  inspectionPlan: (reportId: number) => request<InspectionPlan>(`/reports/${reportId}/inspection-plan`),
+  startInspection: (reportId: number) =>
+    request<void>(`/reports/${reportId}/inspections/start`, json("POST")),
+  recordInspection: (reportId: number, body: InspectionInput & { evidenceIds: number[] }, key: string) =>
+    request<{ id: number }>(`/reports/${reportId}/inspections`, json("POST", body, key)),
+  inspectionDocuments: (reportId: number) => request<InspectionDocument[]>(`/reports/${reportId}/documents`),
+  createInspectionDocument: (reportId: number, key: string) =>
+    request<InspectionDocument>(`/reports/${reportId}/documents`, json("POST", undefined, key)),
+  reviseInspectionDocument: (reportId: number, documentId: number, opinions: string[]) =>
+    request<InspectionDocument>(`/reports/${reportId}/documents/${documentId}/opinion`, json("PATCH", { opinions })),
+  confirmInspectionDocument: (reportId: number, documentId: number) =>
+    request<InspectionDocument>(`/reports/${reportId}/documents/${documentId}/confirm`, json("POST")),
 
   myReports: (farmerId: string) =>
     request<Report[]>(`/farmers/${encodeURIComponent(farmerId)}/reports`),
@@ -105,10 +122,10 @@ export const api = {
     return request<PhotoCheck>("/evidences/check", { method: "POST", body: form, signal });
   },
 
-  uploadEvidence: (file: File, subject: string, idempotencyKey: string, damageItemNo?: string) => {
+  uploadEvidence: (file: File, subject: string, idempotencyKey: string, damageItemNo?: string, source: Evidence["source"] = "FARMER") => {
     const form = new FormData();
     form.append("file", file);
-    form.append("source", "FARMER");
+    form.append("source", source);
     if (subject) form.append("subject", subject);
     if (damageItemNo) form.append("damageItemNo", damageItemNo);
     return request<Evidence>("/evidences", {

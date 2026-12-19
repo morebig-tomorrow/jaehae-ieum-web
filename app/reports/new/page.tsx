@@ -1,21 +1,41 @@
 import { io } from "next/cache";
+import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { api } from "@/app/lib/api";
 import { getReportingPeriodStatus } from "@/app/lib/disaster-forms";
+import { getFarmerProfile } from "@/app/lib/farmer-session";
 import { Notice, Skeleton } from "@/app/ui/parts";
-import { DemoNotice, DesignHeader } from "@/app/ui/design-shell";
-import { ReportForm } from "@/app/ui/report-form";
+import { DesignHeader } from "@/app/ui/design-shell";
+import { ReportForm, type WizardStep } from "@/app/ui/report-form";
+import { TextReportForm } from "@/app/ui/text-report-form";
+
+function parseStep(value?: string): WizardStep {
+  if (value === "farmland" || value === "details" || value === "photos") return value;
+  return "applicant";
+}
 
 async function NewReport({
   searchParams,
 }: {
-  searchParams: Promise<{ disasterId?: string }>;
+  searchParams: Promise<{ disasterId?: string; step?: string; parcelId?: string; mode?: string }>;
 }) {
-  const [{ disasterId }, disasters, clock] = await Promise.all([
+  const [{ disasterId, step, parcelId, mode }, profile, disasters, clock] = await Promise.all([
     searchParams,
+    getFarmerProfile(),
     api.disasters(),
     api.clock(),
   ]);
+
+  if (!profile) {
+    const query = new URLSearchParams();
+    if (disasterId) query.set("disasterId", disasterId);
+    if (step) query.set("step", step);
+    if (parcelId) query.set("parcelId", parcelId);
+    if (mode) query.set("mode", mode);
+    const target = query.toString() ? `/reports/new?${query.toString()}` : "/reports/new";
+    redirect(`/farmer?next=${encodeURIComponent(target)}`);
+  }
+
   if (!disasters.length) return <Notice>선택할 재해 사건이 없습니다.</Notice>;
 
   const requested = disasterId ? disasters.find((d) => String(d.id) === disasterId) : undefined;
@@ -23,10 +43,25 @@ async function NewReport({
   const initialDisaster = requested ?? firstOpen ?? disasters[0];
 
   await io();
+  if (mode === "text") {
+    return (
+      <>
+        <DesignHeader back="/reports/new" title="사진 없이 글로 신고" farmerNavActive="reports" />
+        <div className="p-5">
+          <TextReportForm disaster={initialDisaster} idempotencyKey={crypto.randomUUID()} />
+        </div>
+      </>
+    );
+  }
   return (
     <ReportForm
       disasters={disasters}
+      farmland={{ source: "demo", parcels: profile.parcels }}
+      profile={profile}
       defaultDisasterId={initialDisaster.id}
+      initialStep={parseStep(step)}
+      initialParcelId={parcelId}
+      initialFarmlandMode={mode === "manual" ? "manual" : undefined}
       todayYmd={clock.today}
       idempotencyKey={crypto.randomUUID()}
     />
@@ -36,19 +71,21 @@ async function NewReport({
 export default function Page({
   searchParams,
 }: {
-  searchParams: Promise<{ disasterId?: string }>;
+  searchParams: Promise<{ disasterId?: string; step?: string; parcelId?: string; mode?: string }>;
 }) {
   return (
-    <>
-      <DesignHeader back="/farmer" title="새 피해 신고" borderless farmerNavActive="reports" />
-      <div className="farmer-home-surface farmer-plain with-fixed-actions">
-        <main className="farmer-width farmer-responsive-width farmer-main farmer-responsive-main form-main">
-          <Suspense fallback={<Skeleton />}>
-            <NewReport searchParams={searchParams} />
-          </Suspense>
-          <DemoNotice />
-        </main>
+    <div className="mobile-app-viewport">
+      <div className="mobile-app-shell">
+        <Suspense
+          fallback={
+            <div className="p-5">
+              <Skeleton />
+            </div>
+          }
+        >
+          <NewReport searchParams={searchParams} />
+        </Suspense>
       </div>
-    </>
+    </div>
   );
 }

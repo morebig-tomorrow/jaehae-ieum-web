@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 
 import { api } from "../lib/api";
+import { photoDamageFindings, photoDamageStatus } from "../lib/photo-damage";
 import { DEMO_FARMER_ID } from "../lib/demo";
 import { DesignHeader, FarmerNav, FarmerPcFooter } from "../ui/design-shell";
 import { Skeleton } from "../ui/parts";
@@ -9,37 +10,22 @@ import { type BenefitReportOption, BenefitsView } from "./benefits-view";
 async function BenefitsContent() {
   const reports = await api.myReports(DEMO_FARMER_ID).catch(() => []);
   const submitted = reports.filter(({ status }) => status !== "DRAFT");
-  const primary = submitted[0] ?? reports[0];
-  const primaryTimeline = primary ? await api.timeline(primary.id).catch(() => null) : null;
-  const primaryLatestArea =
-    primaryTimeline?.entries
-      .toReversed()
-      .find(({ observation }) => observation.estimatedDamageAreaM2 != null)
-      ?.observation.estimatedDamageAreaM2 ??
-    primary?.initialDamageAreaM2 ??
-    1800;
-
-  const options: BenefitReportOption[] =
-    reports.length > 0
-      ? reports.slice(0, 5).map((item, idx) => ({
-          id: item.id,
-          label: `피해 ${idx + 1}`,
-          region: item.region ?? "남원읍",
-          cropType: item.cropType ?? "노지감귤",
-          damageAreaM2:
-            idx === 0 ? primaryLatestArea : (item.initialDamageAreaM2 ?? 650),
-          cultivationAreaM2: item.cultivationAreaM2 ?? (idx === 0 ? 3300 : 1650),
-        }))
-      : [
-          {
-            id: 1,
-            label: "피해 1",
-            region: "남원읍",
-            cropType: "노지감귤",
-            damageAreaM2: 1800,
-            cultivationAreaM2: 3300,
-          },
-        ];
+  const options: BenefitReportOption[] = await Promise.all(submitted.slice(0, 10).map(async (report, index) => {
+    const [timeline, detail] = await Promise.all([
+      api.timeline(report.id).catch(() => null),
+      api.report(report.id).catch(() => null),
+    ]);
+    const evidence = detail?.initialObservation.evidences ?? [];
+    return {
+      id: report.id,
+      label: `피해 ${index + 1}`,
+      region: report.region ?? "권역 미확인",
+      cropType: report.cropType ?? "작물 미확인",
+      damageAreaM2: timeline?.entries.findLast(({ observation }) => observation.estimatedDamageAreaM2 != null)?.observation.estimatedDamageAreaM2 ?? report.initialDamageAreaM2,
+      cultivationAreaM2: report.cultivationAreaM2,
+      photoStatus: photoDamageStatus(photoDamageFindings(detail?.latestReview ?? null, evidence)),
+    };
+  }));
 
   return <BenefitsView options={options} />;
 }
@@ -47,7 +33,7 @@ async function BenefitsContent() {
 export default function Page() {
   return (
     <>
-      <DesignHeader back="/farmer" title="예상 피해보상 · 지원 안내" farmerNavActive="benefits" />
+      <DesignHeader back="/farmer" title="피해 규모와 지원 기준" farmerNavActive="benefits" />
       <div className="farmer-home-surface">
         <main className="farmer-width farmer-responsive-width farmer-main farmer-responsive-main">
           <Suspense fallback={<Skeleton />}>

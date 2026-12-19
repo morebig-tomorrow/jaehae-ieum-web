@@ -122,6 +122,7 @@ export function ObservationForm({
           </p>
         </div>
         <PhotoSlots
+          purpose="observation"
           defaults={disasterForm.photoDefaults}
           damageItems={damageItems}
           guideText={disasterForm.photoGuide}

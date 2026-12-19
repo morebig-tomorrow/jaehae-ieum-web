@@ -4,7 +4,7 @@ import { Suspense } from "react";
 import { api } from "@/app/lib/api";
 import { formatArea, formatShortDate } from "@/app/lib/format";
 import { getDemoReport } from "@/app/lib/report-page";
-import { DesignHeader } from "@/app/ui/design-shell";
+import { DesignHeader, FarmerPcFooter } from "@/app/ui/design-shell";
 import { FigmaIcon } from "@/app/ui/figma-icon";
 import { Skeleton } from "@/app/ui/parts";
 
@@ -72,6 +72,12 @@ async function SavedObservation({ params }: Pick<SavedPageProps, "params">) {
                 <Link className="design-button primary" href={`/reports/${report.id}`}>
                   날짜별 기록 보기
                 </Link>
+                <Link
+                  className="design-button full border border-dashed border-[var(--peach-border)] bg-[var(--peach-bg)] text-[var(--active)]"
+                  href="/reports/new"
+                >
+                  + 다른 피해 내용 추가 (최대 10건)
+                </Link>
                 <Link className="design-button ghost" href="/farmer">
                   홈으로 돌아가기
                 </Link>
@@ -80,6 +86,7 @@ async function SavedObservation({ params }: Pick<SavedPageProps, "params">) {
           </div>
         </main>
       </div>
+      <FarmerPcFooter />
     </>
   );
 }

@@ -2,11 +2,12 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { api } from "@/app/lib/api";
-import { formatShortDate } from "@/app/lib/format";
+import { formatArea, formatShortDate } from "@/app/lib/format";
 import { getDemoReport } from "@/app/lib/report-page";
-import { DesignHeader } from "@/app/ui/design-shell";
+import { DesignHeader, FarmerPcFooter } from "@/app/ui/design-shell";
 import { FigmaIcon } from "@/app/ui/figma-icon";
 import { Skeleton } from "@/app/ui/parts";
+import { ReportManageActions } from "@/app/ui/report-manage-actions";
 
 async function Receipt({ params }: Pick<PageProps<"/reports/[id]/receipt">, "params">) {
   const { id } = await params;
@@ -25,7 +26,7 @@ async function Receipt({ params }: Pick<PageProps<"/reports/[id]/receipt">, "par
             <section className="farmer-page-card farmer-card-mobile-plain">
               <FigmaIcon name="2d-check-complete" size={48} />
               <div>
-                <h1 className="screen-title">첫 신고를 저장했어요</h1>
+                <h1 className="screen-title">피해 신고가 접수됐어요</h1>
                 <p className="support-text">신고번호로 내역과 진행 상황을 확인하세요.</p>
               </div>
 
@@ -42,7 +43,7 @@ async function Receipt({ params }: Pick<PageProps<"/reports/[id]/receipt">, "par
                   <ul className="space-y-2.5">
                     {checkpoints.map((cp) => (
                       <li key={cp.dayNumber}>
-                        <Link href="/schedule" className="schedule-card bg-[var(--fill)]">
+                        <Link href={`/schedule/${cp.dayNumber}?reportId=${report.id}`} className="schedule-card bg-[var(--fill)]">
                           <FigmaIcon name="2d-calendar" size={40} />
                           <span className="min-w-0 flex-1">
                             <strong className="block text-[16px] font-bold text-[var(--foreground)]">
@@ -61,9 +62,23 @@ async function Receipt({ params }: Pick<PageProps<"/reports/[id]/receipt">, "par
                 )}
               </section>
 
+              <ReportManageActions
+                reportId={report.id}
+                reportNumber={report.reportNumber}
+                title={[report.region, report.cropType || "작물"].filter(Boolean).join(" ")}
+                summary={`최초 신고 ${formatArea(report.initialDamageAreaM2)}`}
+                canManage={report.status === "SUBMITTED"}
+              />
+
               <div className="fixed-actions">
                 <Link className="design-button primary" href={`/reports/${report.id}`}>
                   신고 내역 보기
+                </Link>
+                <Link
+                  className="design-button full border border-dashed border-[var(--peach-border)] bg-[var(--peach-bg)] text-[var(--active)]"
+                  href="/reports/new"
+                >
+                  + 다른 피해 내용 추가 등록 (최대 10건)
                 </Link>
                 <Link className="design-button ghost" href="/farmer">
                   홈으로 돌아가기
@@ -73,6 +88,7 @@ async function Receipt({ params }: Pick<PageProps<"/reports/[id]/receipt">, "par
           </div>
         </main>
       </div>
+      <FarmerPcFooter />
     </>
   );
 }

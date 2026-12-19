@@ -10,11 +10,13 @@ export function PhotoSlots({
   damageItems = [],
   guideText = "과실 가까이, 나무 전체, 밭 전경 순서로 남기면 피해 범위를 확인하기 쉬워요.",
   required = false,
+  purpose = "report",
 }: {
   defaults: PhotoSubject[];
   damageItems?: DamageItem[];
   guideText?: string;
   required?: boolean;
+  purpose?: "report" | "observation";
 }) {
   const inputs = useRef<(HTMLInputElement | null)[]>([]);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -147,24 +149,10 @@ export function PhotoSlots({
       </div>
 
       {count < defaults.length && (
-        <div className="grid grid-cols-2 gap-2.5">
-          <button
-            type="button"
-            className="flex min-h-[54px] cursor-pointer items-center justify-center gap-2 rounded-2xl bg-[var(--fill)] px-3 py-2.5 text-[14px] font-semibold text-[var(--foreground)] transition hover:bg-[var(--fill-soft)]"
-            onClick={() => selectPhoto(true)}
-          >
-            <FigmaIcon name="2d-camera" size={28} />
-            카메라로 촬영
-          </button>
-          <button
-            type="button"
-            className="flex min-h-[54px] cursor-pointer items-center justify-center gap-2 rounded-2xl bg-[var(--fill)] px-3 py-2.5 text-[14px] font-semibold text-[var(--foreground)] transition hover:bg-[var(--fill-soft)]"
-            onClick={() => selectPhoto(false)}
-          >
-            <FigmaIcon name="2d-gallery" size={28} />
-            앨범에서 고르기
-          </button>
-        </div>
+        <button type="button" className="design-button full" onClick={() => dialog.current?.showModal()}>
+          <FigmaIcon name="2d-camera" size={23} />
+          {purpose === "observation" ? "사진 더 추가하기" : "사진 추가"}
+        </button>
       )}
       <p className="photo-help">촬영한 사진은 신고 내역에 바로 첨부돼요 · JPEG, PNG (최대 10MB)</p>
       {error && (
@@ -172,9 +160,9 @@ export function PhotoSlots({
           {error}
         </p>
       )}
-      <dialog ref={dialog} className="photo-dialog" aria-label="사진 추가">
-        <strong className="block text-[20px] font-bold">사진을 어디서 가져올까요?</strong>
-        <p className="support-text mt-1">촬영 또는 앨범에서 피해 사진을 선택해 주세요.</p>
+      <dialog ref={dialog} className="photo-dialog" aria-labelledby="photo-source-title">
+        <h2 id="photo-source-title" className="text-[20px] font-bold">{purpose === "observation" ? "추가 관찰 사진을 선택해요" : "사진을 어디서 가져올까요?"}</h2>
+        <p className="support-text mt-1">{purpose === "observation" ? "추가로 확인할 현장 사진을 선택해 주세요." : "촬영 또는 앨범에서 피해 사진을 선택해 주세요."}</p>
         <button type="button" className="photo-source-btn" onClick={() => selectPhoto(true)}>
           <FigmaIcon name="2d-camera" size={42} />
           <span>
@@ -198,7 +186,7 @@ export function PhotoSlots({
           className="design-button ghost mt-3"
           onClick={() => dialog.current?.close()}
         >
-          이전으로 돌아가기
+          {purpose === "observation" ? "기록으로 돌아가기" : "이전으로 돌아가기"}
         </button>
       </dialog>
     </div>

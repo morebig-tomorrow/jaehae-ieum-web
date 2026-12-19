@@ -4,7 +4,6 @@ import { useEffect, useRef, useState, type ChangeEvent } from "react";
 
 import { SUBJECT_LABEL } from "../lib/labels";
 import { PHOTO_CHECK_GUIDE, type GuidedPhotoSubject, type PhotoCheck } from "../lib/photo-check";
-import { Badge } from "../ui/parts";
 import { FigmaIcon } from "../ui/figma-icon";
 
 type PhotoProgress = { stage: "upload"; percent: number | null } | { stage: "analysis" };
@@ -23,12 +22,14 @@ export function CameraGuideView({
   disabled,
   onPhoto,
   onChecking,
+  onStatusChange,
 }: {
   subject: GuidedPhotoSubject;
   disasterEventId: number;
   disabled: boolean;
   onPhoto: (photo: SelectedPhoto | null) => void;
   onChecking: (checking: boolean) => void;
+  onStatusChange?: (status: PhotoCheck["status"] | null) => void;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const requestRef = useRef<XMLHttpRequest | null>(null);
@@ -51,7 +52,7 @@ export function CameraGuideView({
 
   function openPicker(camera: boolean) {
     const input = inputRef.current;
-    if (!input) return;
+    if (!input || disabled) return;
     if (camera) input.setAttribute("capture", "environment");
     else input.removeAttribute("capture");
     input.click();
@@ -65,6 +66,7 @@ export function CameraGuideView({
     setProgress({ stage: "upload", percent: null });
     onChecking(true);
     setResult(null);
+    onStatusChange?.(null);
 
     const form = new FormData();
     form.set("file", photo.file);
@@ -77,11 +79,12 @@ export function CameraGuideView({
       setProgress(null);
       onChecking(false);
       setResult(next);
+      onStatusChange?.(next.status);
     }
 
     request.upload.onprogress = (event) => {
       if (requestRef.current === request && event.lengthComputable && event.total > 0) {
-        setProgress({ stage: "upload", percent: Math.round(event.loaded / event.total * 100) });
+        setProgress({ stage: "upload", percent: Math.round((event.loaded / event.total) * 100) });
       }
     };
     request.upload.onload = () => {
@@ -99,7 +102,10 @@ export function CameraGuideView({
       }
     };
     function fail() {
-      finish({ status: "UNAVAILABLE", message: "사진을 확인하지 못했어요. 다시 확인하거나 현재 사진으로 진행할 수 있어요." });
+      finish({
+        status: "UNAVAILABLE",
+        message: "사진을 확인하지 못했어요. 다시 확인하거나 현재 사진으로 진행할 수 있어요.",
+      });
     }
     request.onerror = fail;
     request.ontimeout = fail;
@@ -115,6 +121,7 @@ export function CameraGuideView({
     photoRef.current = null;
     onPhoto(null);
     onChecking(false);
+    onStatusChange?.(null);
     setPreview(null);
     setProgress(null);
     setResult(null);
@@ -133,25 +140,84 @@ export function CameraGuideView({
     if (previewRef.current) URL.revokeObjectURL(previewRef.current);
     previewRef.current = URL.createObjectURL(file);
     setPreview(previewRef.current);
-    const revision = Array.from(crypto.getRandomValues(new Uint8Array(16)), (value) => value.toString(16).padStart(2, "0")).join("");
+    const revision = Array.from(crypto.getRandomValues(new Uint8Array(16)), (value) =>
+      value.toString(16).padStart(2, "0"),
+    ).join("");
     const photo = { file, revision, subject };
     photoRef.current = photo;
     onPhoto(photo);
     checkPhoto(photo);
   }
 
+  const previewToneClass =
+    progress != null
+      ? "checking"
+      : result?.status === "SUITABLE"
+        ? "suitable"
+        : result?.status === "RETAKE"
+          ? "retake"
+          : result?.status === "UNAVAILABLE"
+            ? "unavailable"
+            : "";
+
+  const headerChip = progress
+    ? {
+        text: progress.stage === "upload" ? "전송 중" : "AI 확인 중",
+        cls: "bg-[#ecf2fe] text-[#0b50d0]",
+      }
+    : result?.status === "SUITABLE"
+      ? { text: "✓ 촬영 적합", cls: "bg-[#edfaf6] text-[#075445]" }
+      : result?.status === "RETAKE"
+        ? { text: "재촬영 권장", cls: "bg-[#fff3d8] text-[#715100]" }
+        : result?.status === "UNAVAILABLE"
+          ? { text: "확인 불가", cls: "bg-[#f3f4f5] text-[#555d6d]" }
+          : null;
+
   return (
-    <article aria-label={label} className="flex min-w-0 flex-col gap-3 rounded-2xl border border-[var(--line)] bg-white p-4">
-      <div>
-        <h3 className="font-bold text-[var(--foreground)]">{label}</h3>
-        <p className="support-text">{PHOTO_CHECK_GUIDE[subject]}</p>
+    <article
+      aria-label={label}
+      className="flex min-w-0 flex-col gap-2.5 rounded-xl border border-[#dee2e6] bg-white p-[13px]"
+    >
+      <div className="grid gap-2">
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="text-[17px] font-bold text-[#20252b]">{label}</h3>
+          {headerChip && (
+            <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${headerChip.cls}`}>
+              {headerChip.text}
+            </span>
+          )}
+        </div>
+        {!headerChip && <p className="text-[13px] font-bold text-[#4d5661]">사진 대기</p>}
+        <p className="text-[14px] leading-snug text-[#4d5661]">{PHOTO_CHECK_GUIDE[subject]}</p>
       </div>
-      <input ref={inputRef} type="file" accept="image/jpeg,image/png" hidden onChange={selectPhoto}
-        aria-label={`${label} 사진 파일`} disabled={disabled} />
-      {preview && (
-        <div className="photo-check-preview" aria-busy={progress != null}>
+
+      <input
+        ref={inputRef}
+        type="file"
+        accept="image/jpeg,image/png"
+        hidden
+        onChange={selectPhoto}
+        aria-label={`${label} 사진 파일`}
+        disabled={disabled}
+      />
+
+      {preview ? (
+        <div className={`photo-check-preview ${previewToneClass}`} aria-busy={progress != null}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={preview} alt={`${label}에 올린 사진`} />
+
+          {!progress && !disabled && (
+            <button
+              type="button"
+              onClick={removePhoto}
+              aria-label={`${label} 사진 빼기`}
+              className="photo-check-remove"
+              title="사진 빼기"
+            >
+              <FigmaIcon name="remove" size={16} />
+            </button>
+          )}
+
           {progress && (
             <div className={`photo-check-overlay ${progress.stage}`} aria-hidden="true">
               <div className="photo-check-focus">
@@ -160,53 +226,105 @@ export function CameraGuideView({
               <div className="photo-check-indicator">
                 <FigmaIcon name="2d-ai-scan" size={22} />
                 {progress.stage === "upload"
-                  ? progress.percent == null ? "사진 보내는 중" : `사진 보내는 중 ${progress.percent}%`
+                  ? progress.percent == null
+                    ? "사진 보내는 중"
+                    : `사진 보내는 중 ${progress.percent}%`
                   : "AI 사진 확인 중"}
               </div>
               {progress.stage === "upload" && (
                 <div className="photo-check-upload-bar">
-                  <span style={{ width: progress.percent == null ? "0%" : `${progress.percent}%` }} />
+                  <span style={{ width: progress.percent == null ? "12%" : `${progress.percent}%` }} />
                 </div>
               )}
             </div>
           )}
-          {result?.status === "SUITABLE" && (
-            <div className="photo-check-result"><Badge tone="green">촬영 적합</Badge></div>
+
+          {!progress && result && (
+            <div className="photo-check-result-overlay">
+              <span className={`photo-check-status-pill ${result.status.toLowerCase()}`}>
+                {result.status === "SUITABLE" && (
+                  <FigmaIcon name="icon-check-green" size={14} />
+                )}
+                {result.status === "RETAKE" && (
+                  <FigmaIcon name="icon-warning-amber" size={14} />
+                )}
+                {CHECK_LABEL[result.status]}
+              </span>
+            </div>
           )}
         </div>
+      ) : (
+        <button
+          type="button"
+          disabled={disabled}
+          onClick={() => openPicker(false)}
+          className="photo-check-empty"
+          aria-label={`${label} 사진 올리기`}
+        >
+          사진 올리기
+        </button>
       )}
-      {fileError && <p role="alert" className="text-sm text-red-800">{fileError}</p>}
-      <div role="status" aria-live="polite" aria-atomic="true">
-        {progress && <span className="sr-only">
-          {progress.stage === "upload" ? `${label} 사진 보내는 중` : `AI가 ${label} 사진의 초점, 밝기, 촬영 대상을 확인 중이에요`}
-        </span>}
-        {result && (
-          <>
-            <span className={result.status === "SUITABLE" ? "sr-only" : undefined}>
-              <Badge tone={result.status === "SUITABLE" ? "green" : "amber"}>{CHECK_LABEL[result.status]}</Badge>
-            </span>
-            <p className="mt-1 text-sm leading-relaxed text-[var(--foreground)]">{result.message}</p>
-          </>
+
+      {fileError && (
+        <p role="alert" className="text-[12.5px] font-medium text-red-700">
+          {fileError}
+        </p>
+      )}
+
+      {/* AI 확인 결과 상세 안내 */}
+      <div role="status" aria-live="polite" aria-atomic="true" className="empty:sr-only">
+        {progress && (
+          <p className="text-[12.5px] font-medium text-[#0b50d0]">
+            {progress.stage === "upload"
+              ? `${label} 사진을 안전하게 올리고 있어요...`
+              : `AI가 ${label} 사진의 초점·밝기·대상을 확인하고 있어요...`}
+          </p>
+        )}
+        {!progress && result && (
+          <div
+            className={`rounded-xl px-3 py-2.5 text-[12.5px] leading-relaxed ${
+              result.status === "SUITABLE"
+                ? "bg-[#edfaf6] text-[#075445]"
+                : result.status === "RETAKE"
+                  ? "bg-[#fff7de] text-[#4f3e1f]"
+                  : "bg-[#f3f4f5] text-[#4d5a69]"
+            }`}
+          >
+            <p>{result.message}</p>
+            {result.status === "UNAVAILABLE" && preview && (
+              <button
+                type="button"
+                disabled={disabled}
+                onClick={() => {
+                  if (photoRef.current) void checkPhoto(photoRef.current);
+                }}
+                className="mt-1.5 cursor-pointer text-[12px] font-bold text-[#0b50d0] underline"
+              >
+                AI 사진 다시 확인하기
+              </button>
+            )}
+          </div>
         )}
       </div>
+
+      {/* Figma 240:382 / 250:1552 보조 액션 버튼 */}
       <div className="mt-auto grid grid-cols-2 gap-2">
-        <button type="button" disabled={disabled} className="design-button full" onClick={() => openPicker(true)}>
+        <button
+          type="button"
+          disabled={disabled}
+          className="photo-slot-btn"
+          onClick={() => openPicker(true)}
+        >
           {preview ? "다시 촬영" : "촬영하기"}
         </button>
-        <button type="button" disabled={disabled} className="design-button full" onClick={() => openPicker(false)}>
-          {preview ? "사진 교체" : "앨범에서 선택"}
+        <button
+          type="button"
+          disabled={disabled}
+          className="photo-slot-btn"
+          onClick={() => openPicker(false)}
+        >
+          {preview ? "사진 교체" : "앨범 선택"}
         </button>
-        {preview && (
-          <button type="button" disabled={disabled} className="design-button ghost" onClick={removePhoto}>
-            사진 빼기
-          </button>
-        )}
-        {result?.status === "UNAVAILABLE" && preview && (
-          <button type="button" disabled={disabled} className="design-button ghost"
-            onClick={() => { if (photoRef.current) void checkPhoto(photoRef.current); }}>
-            다시 확인
-          </button>
-        )}
       </div>
     </article>
   );

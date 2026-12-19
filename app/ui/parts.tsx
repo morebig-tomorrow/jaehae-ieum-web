@@ -38,10 +38,16 @@ export function Notice({ tone = "amber", children }: { tone?: "amber" | "red" | 
   return <div className={`rounded-xl border px-4 py-3 text-sm leading-relaxed ${style}`}>{children}</div>;
 }
 
-export function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
+export function Field({ label, hint, required, children }: {
+  label: string;
+  hint?: string;
+  required?: boolean;
+  children: ReactNode;
+}) {
   return (
     <label className="block">
       <span className="text-sm font-medium text-stone-800">{label}</span>
+      {required && <span aria-hidden="true" className="ml-1 text-red-700">*</span>}
       {hint && <span className="ml-2 text-xs text-stone-500">{hint}</span>}
       <div className="mt-1.5">{children}</div>
     </label>

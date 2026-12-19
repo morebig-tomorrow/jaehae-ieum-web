@@ -1,10 +1,10 @@
 import type { PhotoSubject } from "./types";
 
 export const PHOTO_CHECK_GUIDE = {
-  CLOSE_UP: "흔적이 보이는 잎, 열매 또는 파손 부위를 가까이에서 찍어 주세요.",
-  WHOLE_TREE: "한 걸음 물러나 나무나 시설의 전체 모습이 나오게 찍어 주세요.",
-  FIELD_OVERVIEW: "안전한 위치에서 밭의 경계와 전체 모습이 보이게 넓게 찍어 주세요.",
-  DAMAGE_ZONE: "피해가 있는 구역과 바로 주변이 함께 나오게 찍어 주세요.",
+  CLOSE_UP: "상처나 파손 부위가 보이게 가까이 촬영해요.",
+  WHOLE_TREE: "나무나 시설 전체가 나오도록 촬영해요.",
+  FIELD_OVERVIEW: "밭 경계와 주변이 함께 보이게 촬영해요.",
+  DAMAGE_ZONE: "피해 구역과 주변이 함께 나오도록 촬영해요.",
 } as const satisfies Partial<Record<PhotoSubject, string>>;
 
 export type GuidedPhotoSubject = keyof typeof PHOTO_CHECK_GUIDE;
