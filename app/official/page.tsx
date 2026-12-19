@@ -6,9 +6,10 @@ import { officialNavItems } from "./official-sidebar";
 import { OfficialWorkspace, VIRTUAL_FARMER_PREFIX } from "./official-workspace";
 
 async function OfficialLoader({ searchParams }: Pick<PageProps<"/official">, "searchParams">) {
-  const [reports, teams, { view }] = await Promise.all([
+  const [reports, teams, disasters, { view }] = await Promise.all([
     api.reports().catch(() => []),
     api.teams().catch(() => []),
+    api.disasters().catch(() => []),
     searchParams,
   ]);
   const initialView = officialNavItems.find(({ target }) => target === view)?.target;
@@ -37,6 +38,7 @@ async function OfficialLoader({ searchParams }: Pick<PageProps<"/official">, "se
       initialView={initialView}
       liveReports={reports}
       teams={teams}
+      disasters={disasters}
       photoDamageByReport={photoDamageByReport}
       pendingSupplementReportIds={pendingSupplementReportIds}
     />

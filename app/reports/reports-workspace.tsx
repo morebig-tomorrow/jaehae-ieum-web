@@ -22,10 +22,8 @@ export interface ReportWithTimeline {
 /** Figma 모바일 11 (88:649) + 농민 PC 05 (192:863) 반응형 내 신고 목록 & 타임라인 */
 export function ReportsWorkspace({
   items,
-  defaultDisasterName,
 }: {
   items: ReportWithTimeline[];
-  defaultDisasterName?: string;
 }) {
   const [selectedId, setSelectedId] = useState<number>(items[0]?.report.id ?? 0);
   const [filter, setFilter] = useState<"all" | "draft" | "submitted">("all");
@@ -108,7 +106,7 @@ export function ReportsWorkspace({
             <>
               <ReportList
                 reports={filteredReports.slice(0, visibleCount)}
-                disasterName={defaultDisasterName}
+                disasterNames={Object.fromEntries(items.map(({ report, disasterName }) => [report.id, disasterName]))}
                 showManageActions
               />
               {filteredReports.length > visibleCount && (

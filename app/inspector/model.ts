@@ -97,7 +97,7 @@ export type Survey = {
   inspectorName: string;
 };
 
-export type SymptomId = "fruit" | "leaf" | "branch" | "facility";
+export type SymptomId = "damage" | "fruit" | "leaf" | "branch" | "facility";
 export type EligibilityId = "timing" | "cause" | "excluded" | "insurance" | "registry";
 
 export const ELIGIBILITY: { id: EligibilityId; label: string; ok: string; issue: string }[] = [
@@ -108,7 +108,8 @@ export const ELIGIBILITY: { id: EligibilityId; label: string; ok: string; issue:
   { id: "registry", label: "농업경영체 등록 · 소유/임차 일치", ok: "일치 확인", issue: "불일치" },
 ];
 
-export function symptomItems(parcelList: Parcel[]): { id: SymptomId; label: string }[] {
+export function symptomItems(parcelList: Parcel[], usesFruitSampling: boolean): { id: SymptomId; label: string }[] {
+  if (!usesFruitSampling) return [{ id: "damage", label: "신고한 피해 증상 확인" }];
   const facility = parcelList[1];
   return [
     { id: "fruit", label: "과실 타박 · 낙과 발생 (10% 초과 시 산정)" },
@@ -153,7 +154,12 @@ export function emptySurvey(report: Report | null, today: string): Survey {
   };
 }
 
-/** 신고서의 피해 항목을 필지로 본다. 항목이 없으면 신고 전체가 한 필지다. 첫 필지를 표본조사한다. */
+/** 첫 필지가 감귤류인 경우 표본 실측을 적용한다. */
+export function isCitrusCrop(name: string | null | undefined) {
+  return /감귤|만감류|온주밀감|한라봉|천혜향|레드향|황금향|카라향/.test(name ?? "");
+}
+
+/** 신고서의 피해 항목을 필지로 본다. 항목이 없으면 신고 전체가 한 필지다. */
 export type Parcel = { itemNo: number; name: string; areaM2: number | null; reportedM2: number | null };
 
 export function parcels(report: Report | null): Parcel[] {
@@ -196,9 +202,9 @@ export function zoneLeafRate(zone: Zone): number | null {
 
 export type ParcelResult = Parcel & { area: number | null; rate: number | null; convertedM2: number | null };
 
-export function summarize(survey: Survey, parcelList: Parcel[]) {
-  const fallenRate = average(survey.zones.map(zoneFallenRate));
-  const leafRate = average(survey.zones.map(zoneLeafRate));
+export function summarize(survey: Survey, parcelList: Parcel[], usesFruitSampling: boolean) {
+  const fallenRate = usesFruitSampling ? average(survey.zones.map(zoneFallenRate)) : null;
+  const leafRate = usesFruitSampling ? average(survey.zones.map(zoneLeafRate)) : null;
   // 낙과는 10%, 낙엽·파엽은 20%를 넘을 때만 반영한다.
   const fallenApplied = fallenRate != null && fallenRate > 0.1 ? fallenRate : 0;
   const leafApplied = leafRate != null && leafRate > 0.2 ? leafRate : 0;
@@ -208,14 +214,14 @@ export function summarize(survey: Survey, parcelList: Parcel[]) {
 
   const results: ParcelResult[] = parcelList.map((parcel, index) => {
     const area = parcel.areaM2 ?? toNumber(survey.areas[parcel.itemNo]);
-    const rate = index === 0 ? sampleRate : toNumber(survey.rates[parcel.itemNo], 100);
+    const rate = usesFruitSampling && index === 0 ? sampleRate : toNumber(survey.rates[parcel.itemNo], 100);
     return { ...parcel, area, rate, convertedM2: area != null && rate != null ? Math.round((area * rate) / 100) : null };
   });
   const complete = results.length > 0 && results.every((parcel) => parcel.convertedM2 != null);
   const totalAreaM2 = complete ? results.reduce((sum, parcel) => sum + parcel.area!, 0) : null;
   const convertedM2 = complete ? results.reduce((sum, parcel) => sum + parcel.convertedM2!, 0) : null;
   const farmRate = totalAreaM2 && convertedM2 != null ? Math.round((convertedM2 / totalAreaM2) * 1000) / 10 : null;
-  return { fallenRate, leafRate, sampleRate, parcels: results, totalAreaM2, convertedM2, farmRate };
+  return { usesFruitSampling, fallenRate, leafRate, sampleRate, parcels: results, totalAreaM2, convertedM2, farmRate };
 }
 
 export type Summary = ReturnType<typeof summarize>;
@@ -224,9 +230,9 @@ export function percent(rate: number | null, digits = 1) {
   return rate == null ? "미확인" : `${(rate * 100).toFixed(digits)}%`;
 }
 
-export function allPhotos(survey: Survey): { sample: Photo[]; extra: Photo[] } {
+export function allPhotos(survey: Survey, usesFruitSampling: boolean): { sample: Photo[]; extra: Photo[] } {
   return {
-    sample: survey.zones.flatMap((zone) => Object.values(zone.photos).filter((photo): photo is Photo => Boolean(photo))),
+    sample: usesFruitSampling ? survey.zones.flatMap((zone) => Object.values(zone.photos).filter((photo): photo is Photo => Boolean(photo))) : [],
     extra: survey.extras,
   };
 }
@@ -241,14 +247,14 @@ const MARK_VALUE: Record<Mark, InspectionChecklistResult["value"]> = {
  * 백엔드 조사 결과 요청을 만든다.
  * 조사대장의 성명·가족·서명·융자는 저장할 필드가 없고 문서 생성 AI에도 전달되므로 넣지 않는다.
  */
-export function buildInspection(survey: Survey, parcelList: Parcel[], inspectorName: string): InspectionInput {
-  const summary = summarize(survey, parcelList);
-  const sampleIds = allPhotos(survey).sample.map(({ evidenceId }) => evidenceId!).filter(Boolean);
+export function buildInspection(survey: Survey, parcelList: Parcel[], inspectorName: string, usesFruitSampling: boolean): InspectionInput {
+  const summary = summarize(survey, parcelList, usesFruitSampling);
+  const sampleIds = allPhotos(survey, usesFruitSampling).sample.map(({ evidenceId }) => evidenceId!).filter(Boolean);
   const rows: InspectionChecklistResult[] = [
     { itemId: "C-01", label: "농지와 작물 일치", value: survey.landCheck, memo: survey.mismatchMemo || undefined },
   ];
 
-  for (const { id, label } of symptomItems(parcelList)) {
+  for (const { id, label } of symptomItems(parcelList, usesFruitSampling)) {
     const mark = survey.symptoms[id];
     rows.push({ itemId: `S-${id}`, label, value: mark ? MARK_VALUE[mark] : null });
   }
@@ -263,7 +269,7 @@ export function buildInspection(survey: Survey, parcelList: Parcel[], inspectorN
   }
 
   const { group, age, standardYield } = survey.variety;
-  if (group || age || standardYield) {
+  if (usesFruitSampling && (group || age || standardYield)) {
     rows.push({
       itemId: "V-01",
       label: "감귤 품종·수령·표준수확량",
@@ -272,7 +278,7 @@ export function buildInspection(survey: Survey, parcelList: Parcel[], inspectorN
     });
   }
 
-  survey.zones.forEach((zone, index) => {
+  (usesFruitSampling ? survey.zones : []).forEach((zone, index) => {
     const no = index + 1;
     const fallen = toNumber(zone.fallen);
     const attached = toNumber(zone.attached);
