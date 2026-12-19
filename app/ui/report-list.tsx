@@ -88,8 +88,13 @@ export function ReportList({
               <span className="min-w-0 flex-1">
                 <span className="flex items-center justify-between gap-2">
                   <strong className="truncate text-[16px] font-bold text-[var(--foreground)]">{title}</strong>
-                  <span className={`shrink-0 rounded-md px-1.5 py-0.5 text-[12px] font-bold ${pill.cls}`}>
-                    {pill.text}
+                  <span className="inline-flex shrink-0 items-center gap-2">
+                    <span className={`rounded-md px-1.5 py-0.5 text-[12px] font-bold ${pill.cls}`}>
+                      {pill.text}
+                    </span>
+                    {!canManage && (!isDraft || isWithdrawn) && (
+                      <FigmaIcon name="icon-chevron-muted" size={20} />
+                    )}
                   </span>
                 </span>
                 <span className="mt-0.5 block truncate text-[13px] text-[var(--muted)]">{metaLine}</span>
@@ -104,11 +109,7 @@ export function ReportList({
                   <span className="mt-1 block text-[13px] font-semibold text-[var(--foreground-2)]">{detailLine}</span>
                 ) : null}
               </span>
-              {canManage ? (
-                <span aria-hidden="true" className="w-8 shrink-0" />
-              ) : (
-                !(isDraft && !isWithdrawn) && <FigmaIcon name="icon-chevron-muted" size={20} />
-              )}
+              {canManage && <span aria-hidden="true" className="w-8 shrink-0" />}
             </Link>
             {canManage && (
               <button
