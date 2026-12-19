@@ -23,7 +23,7 @@ export const BANK_OPTIONS = BANKS.map((bank) => bank.name);
 export const REGISTRY_DEMO_PARCELS: Farmland[] = [
   {
     id: "demo-namwon",
-    name: "남원읍 감귤밭",
+    name: "남원읍 밭",
     address: "제주특별자치도 서귀포시 남원읍 가상 농지 1",
     region: "남원읍",
     cropType: "노지감귤",
@@ -31,7 +31,7 @@ export const REGISTRY_DEMO_PARCELS: Farmland[] = [
   },
   {
     id: "demo-pyoseon",
-    name: "표선면 무밭",
+    name: "표선면 밭",
     address: "제주특별자치도 서귀포시 표선면 가상 농지 2",
     region: "표선면",
     cropType: "월동무",
@@ -39,6 +39,7 @@ export const REGISTRY_DEMO_PARCELS: Farmland[] = [
   },
 ];
 
+/** 시연을 빠르게 진행하기 위한 가상 신고자 데이터. 실제 사용자 정보가 아니다. */
 export const DEMO_PROFILE_PRESET: Omit<FarmerProfile, "completedAt"> = {
   name: "홍길동",
   phone: "010-1234-5678",
@@ -52,6 +53,20 @@ export const DEMO_PROFILE_PRESET: Omit<FarmerProfile, "completedAt"> = {
   registryLinked: true,
   parcels: REGISTRY_DEMO_PARCELS,
 };
+
+export const PARCEL_NAME_MAX = 30;
+
+/**
+ * 공공 기록에는 농가가 부르는 이름이 없어 "{지역} 밭"으로 기본 이름을 짓는다.
+ * 같은 지역 이름이 이미 있으면 "남원읍 밭 2"처럼 번호를 붙인다. 농가가 나중에 바꿀 수 있다.
+ */
+export function defaultParcelName(region: string, takenNames: readonly string[]): string {
+  const base = region.trim() ? `${region.trim()} 밭` : "내 밭";
+  if (!takenNames.includes(base)) return base;
+  let n = 2;
+  while (takenNames.includes(`${base} ${n}`)) n += 1;
+  return `${base} ${n}`;
+}
 
 export function formatPhoneInput(raw: string): string {
   const digits = raw.replace(/\D/g, "").slice(0, 11);

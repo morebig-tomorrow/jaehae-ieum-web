@@ -5,7 +5,9 @@ import { useActionState, useEffect, useRef, useState } from "react";
 import { saveFarmerProfile } from "../actions";
 import {
   DEMO_PROFILE_PRESET,
+  PARCEL_NAME_MAX,
   REGISTRY_DEMO_PARCELS,
+  defaultParcelName,
   formatPhoneInput,
   type FarmerProfile,
 } from "../lib/farmer-profile";
@@ -14,6 +16,7 @@ import { REGION_OPTIONS } from "../lib/labels";
 import type { Farmland } from "../lib/types";
 import { CheckMarkSvg, GovTaegeukIcon, type AgencyId } from "./agency-emblem";
 import { BankAccountPicker } from "./bank-account-picker";
+import { DisasterPeriodBanner } from "./disaster-period-banner";
 import { FigmaIcon } from "./figma-icon";
 import { Field, Notice, inputClass } from "./parts";
 import { PwaInstallBanner } from "./pwa-install-banner";
@@ -66,10 +69,14 @@ export function FarmerOnboarding({
   nextPath = "/farmer",
   openDisasterLabel,
   openDisasterBadge,
+  openDisasterDays,
+  openDisasterDeadline,
 }: {
   nextPath?: string;
   openDisasterLabel?: string;
   openDisasterBadge?: string;
+  openDisasterDays?: number;
+  openDisasterDeadline?: string;
 }) {
   const [step, setStep] = useState<OnboardingStep>("terms");
 
@@ -100,6 +107,9 @@ export function FarmerOnboarding({
   const [showSourceDetail, setShowSourceDetail] = useState(false);
   const syncTimersRef = useRef<number[]>([]);
   const [parcels, setParcels] = useState<Farmland[]>([]);
+  // 공공 기록에는 농가가 부르는 이름이 없어 지역·작물로 지은 이름을 쓴다. 농가가 직접 바꿀 수 있다.
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [draftParcelName, setDraftParcelName] = useState("");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [showManualAdd, setShowManualAdd] = useState(false);
   const [customName, setCustomName] = useState("");
@@ -183,6 +193,19 @@ export function FarmerOnboarding({
     syncTimersRef.current = [t1, t2, t3];
   }
 
+  function startRename(parcel: Farmland) {
+    setRenamingId(parcel.id);
+    setDraftParcelName(parcel.name);
+  }
+
+  function saveRename() {
+    const next = draftParcelName.trim();
+    if (renamingId && next) {
+      setParcels((prev) => prev.map((item) => (item.id === renamingId ? { ...item, name: next } : item)));
+    }
+    setRenamingId(null);
+  }
+
   function toggleParcel(id: string) {
     setSelectedIds((prev) =>
       prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
@@ -195,7 +218,12 @@ export function FarmerOnboarding({
     const parsedArea = customAreaM2.trim() ? Number(customAreaM2) : null;
     const parcel: Farmland = {
       id,
-      name: customName.trim() || `${customRegion || "직접 등록"} ${customCrop.trim()}밭`,
+      name:
+        customName.trim() ||
+        defaultParcelName(
+          customRegion,
+          parcels.map((item) => item.name),
+        ),
       address: customAddress.trim(),
       region: customRegion,
       cropType: customCrop.trim(),
@@ -211,10 +239,8 @@ export function FarmerOnboarding({
     setShowManualAdd(false);
   }
 
-  function fillDemoPreset() {
-    setAgreedPrivacy(true);
-    setAgreedRegistry(true);
-    setAgreedBank(true);
+  /** 시연용: 단계별 가상 데이터를 채운다. 실제 사용자 정보가 아니다. */
+  function fillDemoIdentity() {
     setName(DEMO_PROFILE_PRESET.name);
     setBirthDate(DEMO_PROFILE_PRESET.birthDate);
     setPhone(DEMO_PROFILE_PRESET.phone);
@@ -222,12 +248,12 @@ export function FarmerOnboarding({
     setOtpInput(DEMO_OTP);
     setOtpError(null);
     setVerified(true);
+  }
+
+  function fillDemoBank() {
     setBankName(DEMO_PROFILE_PRESET.bankName);
     setAccountNumber(DEMO_PROFILE_PRESET.accountNumber);
     setBankVerified(true);
-    setParcels(REGISTRY_DEMO_PARCELS);
-    setSelectedIds(REGISTRY_DEMO_PARCELS.map((p) => p.id));
-    setRegistryLoaded(true);
   }
 
   const profilePayload: FarmerProfile = {
@@ -249,7 +275,7 @@ export function FarmerOnboarding({
     <form
       action={formAction}
       className="flex min-h-dvh flex-col bg-white"
-      aria-label="농민 최초 정보 등록"
+      aria-label="신고자 최초 정보 등록"
     >
       <input type="hidden" name="profileJson" value={JSON.stringify(profilePayload)} />
       <input type="hidden" name="next" value={nextPath} />
@@ -280,14 +306,6 @@ export function FarmerOnboarding({
             <span className="text-[15.5px] font-bold text-[var(--foreground)]">{meta.label}</span>
           </div>
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={fillDemoPreset}
-              disabled={pending}
-              className="cursor-pointer rounded-full bg-[var(--fill)] px-3 py-1.5 text-[12px] font-bold text-[var(--foreground-2)] transition hover:bg-[var(--fill-soft)]"
-            >
-              예시 자동입력
-            </button>
             <span className="text-[13px] font-bold text-[var(--accent)]">{meta.index} / 4</span>
           </div>
         </div>
@@ -315,10 +333,13 @@ export function FarmerOnboarding({
         <div key="step-terms" className="toss-step-panel space-y-5">
           <div>
             {openDisasterLabel && openDisasterBadge && (
-              <div className="mb-2 flex flex-wrap items-center gap-2">
-                <span className="day-pill">
-                  {openDisasterLabel} 신고기간 진행 중 · {openDisasterBadge}
-                </span>
+              <div className="mb-4">
+                <DisasterPeriodBanner
+                  label={openDisasterLabel}
+                  badgeText={openDisasterBadge}
+                  daysRemaining={openDisasterDays}
+                  deadlineText={openDisasterDeadline}
+                />
               </div>
             )}
             <h1 className="screen-title leading-[1.35]">
@@ -364,24 +385,24 @@ export function FarmerOnboarding({
           </button>
 
           {/* 개별 약관 3건 */}
-          <div className="divide-y divide-[var(--line)] rounded-2xl border border-[var(--line)] bg-white">
+          <div className="divide-y divide-[var(--line)] overflow-hidden rounded-2xl border border-[var(--line)] bg-white">
             {[
               {
                 checked: agreedPrivacy,
                 toggle: () => setAgreedPrivacy((v) => !v),
-                title: "[필수] 개인정보 수집·이용 동의",
+                title: "개인정보 수집·이용 동의",
                 desc: "피해 접수·현장조사·지원금 지급을 위해 30년간 안전하게 보관해요.",
               },
               {
                 checked: agreedRegistry,
                 toggle: () => setAgreedRegistry((v) => !v),
-                title: "[필수] 농업경영체 · 행정정보 공동이용 동의",
+                title: "농업경영체 · 행정정보 공동이용 동의",
                 desc: "등록된 필지·작물·면적 정보를 불러와 신고 서식을 자동으로 채워요.",
               },
               {
                 checked: agreedBank,
                 toggle: () => setAgreedBank((v) => !v),
-                title: "[필수] 재난지원금 지급 계좌 실명 확인 동의",
+                title: "재난지원금 지급 계좌 실명 확인 동의",
                 desc: "본인 명의 계좌 여부를 확인해 오지급을 방지해요.",
               },
             ].map((item) => (
@@ -390,7 +411,7 @@ export function FarmerOnboarding({
                 type="button"
                 aria-pressed={item.checked}
                 onClick={item.toggle}
-                className="flex w-full cursor-pointer items-start gap-3 px-4 py-3.5 text-left transition hover:bg-[var(--fill)]"
+                className="flex w-full cursor-pointer items-start gap-3 px-4 py-4 text-left transition hover:bg-[var(--fill)]"
               >
                 <span
                   className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md transition ${
@@ -402,10 +423,13 @@ export function FarmerOnboarding({
                   <CheckMarkSvg size={12} />
                 </span>
                 <span className="min-w-0 flex-1">
-                  <strong className="block text-[14px] font-semibold text-[var(--foreground)]">
+                  <strong className="block text-[14.5px] font-semibold leading-snug text-[#191F28]">
+                    <span className="mr-1 font-bold text-[#D93025]">[필수]</span>
                     {item.title}
                   </strong>
-                  <span className="mt-0.5 block text-[12px] text-[var(--muted)]">{item.desc}</span>
+                  <span className="mt-1 block text-[12.5px] leading-relaxed text-[#6B7684]">
+                    {item.desc}
+                  </span>
                 </span>
               </button>
             ))}
@@ -427,6 +451,7 @@ export function FarmerOnboarding({
       {/* ==================== STEP 2: 본인 확인 ==================== */}
       {step === "identity" && (
         <div key="step-identity" className="toss-step-panel space-y-5">
+          <DemoDataButton onClick={fillDemoIdentity} label="본인 확인" />
           <div>
             <h1 className="screen-title leading-[1.35]">
               본인 확인을 위해
@@ -563,6 +588,7 @@ export function FarmerOnboarding({
       {/* ==================== STEP 3: 지급 계좌 ==================== */}
       {step === "bank" && (
         <div key="step-bank" className="toss-step-panel space-y-5">
+          <DemoDataButton onClick={fillDemoBank} label="지급 계좌" />
           <div>
             <h1 className="screen-title leading-[1.35]">
               재난지원금을 받을
@@ -616,7 +642,7 @@ export function FarmerOnboarding({
                 <h1 className="text-[25px] font-bold leading-[1.36] tracking-[-0.02em] text-[#191F28]">
                   농업e지 · 농지대장에서
                   <br />
-                  {name.trim() || "농민"}님의 농지를 불러올게요
+                  {name.trim() || "신고자"}님의 농지를 불러올게요
                 </h1>
                 <p className="text-[14.5px] leading-relaxed text-[#6B7684]">
                   행정안전부 · 국립농산물품질관리원 · 농림축산식품부
@@ -663,7 +689,10 @@ export function FarmerOnboarding({
                     >
                       <CheckMarkSvg size={16} strokeWidth={2.4} />
                     </span>
-                    <span>[필수] 행정정보 공동이용 · 농지정보 제공 동의</span>
+                    <span>
+                      <span className="mr-1 font-semibold text-[#D93025]">[필수]</span>
+                      행정정보 공동이용 · 농지정보 제공 동의
+                    </span>
                   </span>
                   <FigmaIcon name="icon-chevron-muted" size={15} />
                 </button>
@@ -708,110 +737,115 @@ export function FarmerOnboarding({
                   내 농지를 불러오고 있어요
                 </h1>
                 <p className="text-[14.5px] leading-relaxed text-[#6B7684]">
-                  {FARMLAND_SYNC_SOURCES[registryStage]?.loadingText}
+                  화면을 닫지 말고 잠시만 기다려 주세요.
                 </p>
               </div>
 
-              <div className="flex items-center gap-2 pt-2">
+              {/* 기관 3곳을 차례로 확인하는 세로 단계 표시. 막대와 글 목록을 하나로 합쳤다. */}
+              <ol className="pt-2" aria-label="농지 정보 불러오기 단계">
                 {FARMLAND_SYNC_SOURCES.map((src, idx) => {
                   const done = idx < registryStage;
                   const active = idx === registryStage;
+                  const last = idx === FARMLAND_SYNC_SOURCES.length - 1;
                   return (
-                    <span
-                      key={src.id}
-                      className={`h-1.5 flex-1 rounded-full transition-all duration-300 ${
-                        done
-                          ? "bg-[#0B3A75]"
-                          : active
-                            ? "bg-[var(--accent)]"
-                            : "bg-[#E5E8EB]"
-                      }`}
-                    />
-                  );
-                })}
-              </div>
-
-              <ul className="space-y-2.5 pt-2">
-                {FARMLAND_SYNC_SOURCES.map((src, idx) => {
-                  const done = idx < registryStage;
-                  const active = idx === registryStage;
-                  return (
-                    <li
-                      key={src.id}
-                      className="flex items-center justify-between gap-2 text-[13.5px]"
-                    >
+                    <li key={src.id} className="relative flex gap-3.5 pb-5 last:pb-0">
+                      {!last && (
+                        <span
+                          aria-hidden="true"
+                          className={`absolute left-[13px] top-8 bottom-1 w-0.5 rounded-full transition-colors duration-500 ${
+                            done ? "bg-[#0B3A75]" : "bg-[#E5E8EB]"
+                          }`}
+                        />
+                      )}
                       <span
-                        className={
-                          done || active
-                            ? "font-semibold text-[#191F28]"
-                            : "font-normal text-[#8B95A1]"
-                        }
-                      >
-                        {src.org}
-                      </span>
-                      <span
-                        className={`inline-flex items-center gap-1 text-[12.5px] font-semibold ${
+                        aria-hidden="true"
+                        className={`relative z-10 flex h-7 w-7 shrink-0 items-center justify-center rounded-full transition-colors duration-300 ${
                           done
-                            ? "text-[#18A874]"
+                            ? "bg-[#0B3A75] text-white"
                             : active
-                              ? "text-[var(--accent)]"
-                              : "text-[#B0B8C1]"
+                              ? "bg-white"
+                              : "border-2 border-[#E5E8EB] bg-white"
                         }`}
                       >
-                        {done && <CheckMarkSvg size={13} strokeWidth={2.8} />}
-                        {done ? "완료" : active ? "연결 중" : "대기"}
+                        {done ? (
+                          <CheckMarkSvg size={14} strokeWidth={3} />
+                        ) : active ? (
+                          <span className="h-7 w-7 animate-spin rounded-full border-[2.5px] border-[#FFE2CC] border-t-[var(--accent)]" />
+                        ) : null}
                       </span>
+                      <div className="min-w-0 flex-1 pt-0.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <p
+                            className={`text-[15px] ${
+                              done || active ? "font-bold text-[#191F28]" : "font-medium text-[#8B95A1]"
+                            }`}
+                          >
+                            {src.org}
+                          </p>
+                          <span
+                            className={`shrink-0 text-[13px] font-semibold ${
+                              done ? "text-[#0B3A75]" : active ? "text-[var(--accent)]" : "text-[#B0B8C1]"
+                            }`}
+                          >
+                            {done ? "완료" : active ? "확인 중" : "대기"}
+                          </span>
+                        </div>
+                        <p className={`mt-0.5 text-[13px] ${done || active ? "text-[#6B7684]" : "text-[#B0B8C1]"}`}>
+                          {src.item}
+                        </p>
+                      </div>
                     </li>
                   );
                 })}
-              </ul>
+              </ol>
             </div>
           )}
 
           {/* 상태 3: 불러오기 완료 또는 직접 추가 모드 */}
           {!registryLoading && (registryLoaded || showManualAdd || parcels.length > 0) && (
             <div className="space-y-5 pt-2">
-              <div className="space-y-3">
-                <div className="relative inline-flex">
-                  <GovTaegeukIcon size={48} />
-                  {registryLoaded && (
-                    <span className="toss-badge-pop absolute -right-1 -bottom-1 flex h-5 w-5 items-center justify-center rounded-full bg-[#18A874] text-white ring-2 ring-white">
-                      <CheckMarkSvg size={11} strokeWidth={3} />
-                    </span>
+              <div className="space-y-2">
+                <h1 className="text-[24px] font-bold leading-[1.35] tracking-[-0.02em] text-[#191F28]">
+                  {parcels.length > 0 ? (
+                    <>
+                      내 농지 {parcels.length}곳을
+                      <br />
+                      찾았어요
+                    </>
+                  ) : (
+                    <>
+                      신고할 농지 정보를
+                      <br />
+                      직접 입력해 주세요
+                    </>
                   )}
-                </div>
+                </h1>
+                <p className="text-[14.5px] text-[#6B7684]">
+                  {parcels.length > 0
+                    ? "등록할 농지를 고르고, 알아보기 쉬운 이름으로 바꿔 주세요."
+                    : "주소와 작물을 입력하면 내 농지로 등록돼요."}
+                </p>
+              </div>
 
-                <div className="flex items-end justify-between gap-2">
-                  <div>
-                    <h1 className="text-[24px] font-bold leading-[1.35] tracking-[-0.02em] text-[#191F28]">
-                      {parcels.length > 0 ? (
-                        <>
-                          내 농지 {parcels.length}곳을
-                          <br />
-                          확인해 주세요
-                        </>
-                      ) : (
-                        <>
-                          신고할 농지 정보를
-                          <br />
-                          직접 입력해 주세요
-                        </>
-                      )}
-                    </h1>
-                    <p className="mt-1 text-[13.5px] text-[#6B7684]">
-                      {registryLoaded
-                        ? "농업e지 · 농지대장에서 불러왔어요."
-                        : "주소와 작물을 입력하면 내 농지로 등록돼요."}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={handleLoadRegistry}
-                    className="shrink-0 cursor-pointer rounded-lg bg-[#F2F4F6] px-2.5 py-1.5 text-[12px] font-semibold text-[#4E5968] transition hover:bg-[#E5E8EB]"
-                  >
-                    다시 불러오기
-                  </button>
-                </div>
+              {/* 어디서 불러왔는지와 다시 불러오기 */}
+              <div className="flex items-center justify-between gap-2 rounded-xl bg-[#F7F8F9] px-3 py-2.5">
+                <span className="flex min-w-0 items-center gap-2 text-[13px] text-[#4E5968]">
+                  <GovTaegeukIcon size={22} />
+                  <span className="truncate">
+                    {registryLoaded ? "농업e지·농지대장 기록이에요" : "아직 불러오지 않았어요"}
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  onClick={handleLoadRegistry}
+                  className="flex shrink-0 cursor-pointer items-center gap-1 rounded-lg px-1.5 py-1 text-[13px] font-semibold text-[#4E5968] transition hover:bg-[#E5E8EB]"
+                >
+                  <svg aria-hidden="true" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9" />
+                    <path d="M13.5 2.5v3h-3" />
+                  </svg>
+                  {registryLoaded ? "다시 불러오기" : "불러오기"}
+                </button>
               </div>
 
               {/* 등록/조회된 농지 선택 리스트 */}
@@ -821,51 +855,104 @@ export function FarmerOnboarding({
                     const selected = selectedIds.includes(parcel.id);
                     const pyeong = toPyeong(parcel.cultivationAreaM2);
                     const isRegistryParcel = parcel.id.startsWith("demo-");
+                    if (renamingId === parcel.id) {
+                      return (
+                        <div key={parcel.id} className="rounded-2xl bg-white p-4 shadow-[inset_0_0_0_2px_var(--accent)]">
+                          <label className="block">
+                            <span className="text-[13px] font-semibold text-[#6B7684]">농지 이름</span>
+                            <input
+                              autoFocus
+                              onFocus={(e) => e.currentTarget.select()}
+                              value={draftParcelName}
+                              maxLength={PARCEL_NAME_MAX}
+                              onChange={(e) => setDraftParcelName(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter") {
+                                  e.preventDefault();
+                                  saveRename();
+                                }
+                                if (e.key === "Escape") setRenamingId(null);
+                              }}
+                              placeholder="예: 집 앞 감귤밭, 위미 하우스"
+                              className="mt-1 block w-full border-0 border-b-2 border-[var(--accent)] bg-transparent px-0 py-2 text-[17px] font-bold text-[#191F28] outline-none placeholder:font-medium placeholder:text-[#B0B8C1]"
+                            />
+                          </label>
+                          <p className="mt-2 text-[12.5px] text-[#8B95A1]">
+                            {parcel.cropType} · {parcel.address}
+                          </p>
+                          <div className="mt-3 flex justify-end gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setRenamingId(null)}
+                              className="cursor-pointer rounded-lg px-3 py-2 text-[14px] font-semibold text-[#6B7684] hover:bg-[#F2F4F6]"
+                            >
+                              취소
+                            </button>
+                            <button
+                              type="button"
+                              disabled={!draftParcelName.trim()}
+                              onClick={saveRename}
+                              className="cursor-pointer rounded-lg bg-[#191F28] px-3.5 py-2 text-[14px] font-semibold text-white disabled:opacity-40"
+                            >
+                              저장
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    }
                     return (
+                      <div key={parcel.id} className="relative">
                       <button
-                        key={parcel.id}
                         type="button"
                         aria-pressed={selected}
                         onClick={() => toggleParcel(parcel.id)}
-                        className={`flex w-full cursor-pointer items-start justify-between gap-3 rounded-2xl border p-4 text-left transition ${
+                        className={`flex w-full cursor-pointer items-center gap-3.5 rounded-2xl bg-white p-4 text-left transition ${
                           selected
-                            ? "border-[var(--accent)] bg-[var(--peach-bg)]"
-                            : "border-[#E5E8EB] bg-[#F7F8F9] hover:bg-[#F2F4F6]"
+                            ? "shadow-[inset_0_0_0_2px_var(--accent)]"
+                            : "shadow-[inset_0_0_0_1px_#E5E8EB] hover:bg-[#F9FAFB]"
                         }`}
                       >
-                        <div className="min-w-0 flex-1">
-                          <span
-                            className={`inline-block rounded-full px-2 py-0.5 text-[11px] font-semibold ${
-                              isRegistryParcel
-                                ? "bg-[#EDFAF6] text-[#00745F]"
-                                : "bg-white text-[#6B7684]"
-                            }`}
-                          >
-                            {isRegistryParcel ? "농업e지 · 경영체 등록" : "직접 추가한 농지"}
-                          </span>
-                          <strong className="mt-1 block text-[15.5px] font-bold text-[#191F28]">
-                            {parcel.name}
-                          </strong>
-                          <span className="mt-0.5 block text-[12.5px] text-[#6B7684]">
-                            {parcel.address}
-                          </span>
-                          <span className="mt-1 block text-[13px] font-semibold text-[#4E5968]">
+                        <span
+                          className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full transition ${
+                            selected
+                              ? "bg-[var(--accent)] text-white"
+                              : "border-2 border-[#D1D6DB] bg-white text-transparent"
+                          }`}
+                        >
+                          <CheckMarkSvg size={13} strokeWidth={3} />
+                        </span>
+                        <div className="min-w-0 flex-1 pr-14">
+                          <div className="flex items-center gap-1.5">
+                            <strong className="truncate text-[16px] font-bold text-[#191F28]">{parcel.name}</strong>
+                            {!isRegistryParcel && (
+                              <span className="shrink-0 rounded-md bg-[#F2F4F6] px-1.5 py-0.5 text-[11px] font-semibold text-[#6B7684]">
+                                직접 추가
+                              </span>
+                            )}
+                          </div>
+                          <span className="mt-0.5 block text-[14px] font-medium text-[#4E5968]">
                             {parcel.cropType}
                             {parcel.cultivationAreaM2 != null
                               ? ` · ${formatArea(parcel.cultivationAreaM2)}${pyeong != null ? ` (약 ${pyeong.toLocaleString("ko-KR")}평)` : ""}`
                               : ""}
                           </span>
+                          <span className="mt-0.5 block truncate text-[12.5px] text-[#8B95A1]">
+                            {parcel.address}
+                          </span>
                         </div>
-                        <span
-                          className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full ${
-                            selected
-                              ? "bg-[var(--accent)] text-white"
-                              : "border border-[#D1D6DB] bg-white text-transparent"
-                          }`}
-                        >
-                          <CheckMarkSvg size={13} />
-                        </span>
                       </button>
+                        <button
+                          type="button"
+                          onClick={() => startRename(parcel)}
+                          aria-label={`${parcel.name} 이름 바꾸기`}
+                          className="absolute right-3 top-3 flex cursor-pointer items-center gap-1 rounded-lg px-2 py-1.5 text-[12.5px] font-semibold text-[#6B7684] transition hover:bg-[#F2F4F6]"
+                        >
+                          <svg aria-hidden="true" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                            <path d="M10.5 2.8l2.7 2.7L6 12.7l-3.3.6.6-3.3z" />
+                          </svg>
+                          이름
+                        </button>
+                      </div>
                     );
                   })}
                 </div>
@@ -876,9 +963,14 @@ export function FarmerOnboarding({
                 <button
                   type="button"
                   onClick={() => setShowManualAdd((v) => !v)}
-                  className="design-button full"
+                  className="flex h-14 w-full cursor-pointer items-center justify-center gap-1.5 rounded-2xl border-[1.5px] border-dashed border-[#D1D6DB] text-[15px] font-semibold text-[#4E5968] transition hover:bg-[#F9FAFB]"
                 >
-                  {showManualAdd ? "직접 입력 닫기" : "+ 목록에 없는 농지 직접 추가하기"}
+                  {!showManualAdd && (
+                    <svg aria-hidden="true" viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+                      <path d="M8 3v10M3 8h10" />
+                    </svg>
+                  )}
+                  {showManualAdd ? "직접 입력 닫기" : "목록에 없는 농지 추가하기"}
                 </button>
 
                 {showManualAdd && (
@@ -889,7 +981,7 @@ export function FarmerOnboarding({
                           type="text"
                           value={customName}
                           onChange={(e) => setCustomName(e.target.value)}
-                          placeholder="예: 성산읍 당근밭"
+                          placeholder="비워 두면 '남원읍 밭'처럼 지어요"
                           className={`${inputClass} bg-white`}
                         />
                       </Field>
@@ -963,8 +1055,8 @@ export function FarmerOnboarding({
                     {pending
                       ? "농가 정보를 저장하는 중..."
                       : selectedParcels.length > 0
-                        ? `${name.trim()}님 농가 등록 완료하고 시작하기`
-                        : "피해 신고할 농지를 1곳 이상 선택해 주세요"}
+                        ? `농지 ${selectedParcels.length}곳 등록하고 시작하기`
+                        : "농지를 1곳 이상 골라 주세요"}
                   </button>
                 </div>
               )}
@@ -974,5 +1066,21 @@ export function FarmerOnboarding({
       )}
       </div>
     </form>
+  );
+}
+
+/** 시연용: 단계별 가상 데이터를 한 번에 채우는 보조 버튼 (약관 동의·농지 등록 단계에는 두지 않는다). */
+function DemoDataButton({ onClick, label }: { onClick: () => void; label: string }) {
+  return (
+    <div className="flex justify-end">
+      <button
+        type="button"
+        onClick={onClick}
+        aria-label={`시연용 ${label} 데이터 입력`}
+        className="inline-flex min-h-[32px] cursor-pointer items-center rounded-full bg-[var(--fill)] px-3 text-[12px] font-bold text-[var(--foreground-2)] transition hover:bg-[var(--fill-soft)]"
+      >
+        데이터
+      </button>
+    </div>
   );
 }
