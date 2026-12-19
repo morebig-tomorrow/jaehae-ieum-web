@@ -1,6 +1,11 @@
 import "server-only";
 
+import type { GuidedPhotoSubject, PhotoCheck } from "./photo-check";
+
 import type {
+  Allocation,
+  Supplement,
+  Team,
   Analysis,
   Clock,
   Disaster,
@@ -60,6 +65,14 @@ export const api = {
 
   disasters: () => request<Disaster[]>("/disasters"),
 
+  /** 관리자 신고 목록 (초안 제외). Backend B의 GET /api/reports. */
+  reports: () => request<Report[]>("/reports"),
+  teams: () => request<Team[]>("/teams"),
+  proposeAllocation: (idempotencyKey: string) =>
+    request<Allocation>("/allocations", json("POST", { urgentReportIds: [] }, idempotencyKey)),
+  confirmAllocation: (id: number) => request<Allocation>(`/allocations/${id}/confirm`, json("POST")),
+  supplements: (reportId: number) => request<Supplement[]>(`/reports/${reportId}/supplements`),
+
   myReports: (farmerId: string) =>
     request<Report[]>(`/farmers/${encodeURIComponent(farmerId)}/reports`),
   report: (id: number) => request<ReportDetail>(`/reports/${id}`),
@@ -82,11 +95,22 @@ export const api = {
   analyzeObservation: (observationId: number) =>
     request<Analysis>(`/observations/${observationId}/analyze`, json("POST")),
 
-  uploadEvidence: (file: File, subject: string, idempotencyKey: string) => {
+  evidenceContent: (id: string) => fetch(`${API_URL}/api/evidences/${id}/content`, { cache: "no-store" }),
+
+  checkPhoto: (file: File, subject: GuidedPhotoSubject, disasterEventId: number, signal?: AbortSignal) => {
+    const form = new FormData();
+    form.append("file", file);
+    form.append("subject", subject);
+    form.append("disasterEventId", String(disasterEventId));
+    return request<PhotoCheck>("/evidences/check", { method: "POST", body: form, signal });
+  },
+
+  uploadEvidence: (file: File, subject: string, idempotencyKey: string, damageItemNo?: string) => {
     const form = new FormData();
     form.append("file", file);
     form.append("source", "FARMER");
     if (subject) form.append("subject", subject);
+    if (damageItemNo) form.append("damageItemNo", damageItemNo);
     return request<Evidence>("/evidences", {
       method: "POST",
       headers: { "Idempotency-Key": idempotencyKey },

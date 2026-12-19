@@ -2,15 +2,19 @@
 
 import { useEffect, useRef, useState } from "react";
 import { SUBJECT_LABEL, SUBJECT_OPTIONS } from "../lib/labels";
-import type { PhotoSubject } from "../lib/types";
+import type { DamageItem, PhotoSubject } from "../lib/types";
 import { FigmaIcon } from "./figma-icon";
 
 export function PhotoSlots({
   defaults,
+  damageItems = [],
   guideText = "과실 가까이, 나무 전체, 밭 전경 순서로 남기면 피해 범위를 확인하기 쉬워요.",
+  required = false,
 }: {
   defaults: PhotoSubject[];
+  damageItems?: DamageItem[];
   guideText?: string;
+  required?: boolean;
 }) {
   const inputs = useRef<(HTMLInputElement | null)[]>([]);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -66,7 +70,14 @@ export function PhotoSlots({
   return (
     <div className="photo-card">
       <header>
-        <strong>피해 사진</strong>
+        <div className="flex items-center gap-2">
+          <strong>피해 사진</strong>
+          {required && (
+            <span className="rounded-full bg-[var(--peach-soft)] px-2 py-0.5 text-[11px] font-bold text-[var(--accent)]">
+              필수 · 1장 이상
+            </span>
+          )}
+        </div>
         <span className="outcome-badge">
           <FigmaIcon name="icon-check-green" size={14} />
           {count}장 첨부됨
@@ -108,12 +119,21 @@ export function PhotoSlots({
               aria-label={`사진 ${index + 1} 촬영 대상`}
               defaultValue={subject}
             >
+              {subject === "UNKNOWN" && <option value="UNKNOWN">{SUBJECT_LABEL.UNKNOWN}</option>}
               {SUBJECT_OPTIONS.map((option) => (
                 <option key={option} value={option}>
                   {SUBJECT_LABEL[option]}
                 </option>
               ))}
             </select>
+            {damageItems.length > 1 && (
+              <select name={`photoDamageItem${index}`} aria-label={`사진 ${index + 1} 피해 항목`}>
+                <option value="">피해 항목 미지정</option>
+                {damageItems.map((item) => (
+                  <option key={item.itemNo} value={item.itemNo}>{item.itemNo}. {item.facilityName}</option>
+                ))}
+              </select>
+            )}
           </div>
         ))}
       </div>
@@ -146,7 +166,7 @@ export function PhotoSlots({
           </button>
         </div>
       )}
-      <p className="photo-help">JPEG, PNG · 한 장에 최대 10MB</p>
+      <p className="photo-help">촬영한 사진은 신고 내역에 바로 첨부돼요 · JPEG, PNG (최대 10MB)</p>
       {error && (
         <p className="text-sm text-red-700" role="alert">
           {error}
@@ -154,7 +174,7 @@ export function PhotoSlots({
       )}
       <dialog ref={dialog} className="photo-dialog" aria-label="사진 추가">
         <strong className="block text-[20px] font-bold">사진을 어디서 가져올까요?</strong>
-        <p className="support-text mt-1">촬영 또는 앨범을 선택해 피해 사진을 첨부해 보세요.</p>
+        <p className="support-text mt-1">촬영 또는 앨범에서 피해 사진을 선택해 주세요.</p>
         <button type="button" className="photo-source-btn" onClick={() => selectPhoto(true)}>
           <FigmaIcon name="2d-camera" size={42} />
           <span>

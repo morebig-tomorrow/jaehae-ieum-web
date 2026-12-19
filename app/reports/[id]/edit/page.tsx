@@ -23,11 +23,11 @@ async function EditReport({ params }: Pick<PageProps<"/reports/[id]/edit">, "par
         borderless
         farmerNavActive="reports"
       />
-      <div className="farmer-home-surface">
+      <div className="farmer-home-surface farmer-plain with-fixed-actions">
         <main className="farmer-width farmer-responsive-width farmer-main farmer-responsive-main form-main">
           <ReportSteps step={1} />
           <div className="mx-auto w-full max-w-[640px]">
-            <section className="farmer-page-card">
+            <section className="farmer-page-card farmer-card-mobile-plain">
               <div>
                 <h1 className="screen-title">피해 정보를 수정해요</h1>
                 <p className="support-text">수정한 내용은 제출 전 확인 화면에 바로 반영돼요.</p>

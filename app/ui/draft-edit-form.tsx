@@ -6,7 +6,9 @@ import { getDisasterFormConfig } from "../lib/disaster-forms";
 import { toLocalInput } from "../lib/format";
 import { REGION_OPTIONS } from "../lib/labels";
 import type { FormState, Observation, Report } from "../lib/types";
+import { FormAiProgress } from "./ai-progress-overlay";
 import { SubmitButton } from "./buttons";
+import { DamageItemFields } from "./damage-item-fields";
 import { Field, Notice, inputClass } from "./parts";
 import { SymptomFields } from "./symptom-fields";
 
@@ -31,6 +33,7 @@ export function DraftEditForm({
     : initial.symptoms.filter((s) => !symptomOptions.includes(s)).join(", ");
   return (
     <form action={formAction} className="space-y-4">
+      <FormAiProgress preset="draft-update" />
       <Field label="농지 위치">
         <input name="location" defaultValue={v?.location ?? report.location ?? ""} className={inputClass} />
       </Field>
@@ -42,17 +45,7 @@ export function DraftEditForm({
           ))}
         </datalist>
       </Field>
-      <Field label="작물">
-        <input name="cropType" defaultValue={v?.cropType ?? report.cropType ?? ""} className={inputClass} />
-      </Field>
-      <div className="grid grid-cols-2 gap-3">
-        <Field label="경작 면적" hint="㎡">
-          <input name="cultivationAreaM2" type="number" min={0} step="any" inputMode="decimal" defaultValue={v?.cultivationAreaM2 ?? report.cultivationAreaM2 ?? ""} className={inputClass} />
-        </Field>
-        <Field label="피해 면적" hint="㎡, 추정">
-          <input name="initialDamageAreaM2" type="number" min={0} step="any" inputMode="decimal" defaultValue={v?.initialDamageAreaM2 ?? report.initialDamageAreaM2 ?? ""} className={inputClass} />
-        </Field>
-      </div>
+      <DamageItemFields items={report.damageItems ?? []} values={v} />
       <Field label="피해를 본 날짜">
         <input name="observedAt" type="datetime-local" defaultValue={v?.observedAt ?? (initial.observedAt ? toLocalInput(initial.observedAt) : "")} className={inputClass} />
       </Field>
@@ -61,7 +54,9 @@ export function DraftEditForm({
         <textarea name="description" rows={3} defaultValue={v?.description ?? initial.description ?? ""} className={inputClass} />
       </Field>
       {state?.error && <Notice tone="red">{state.error}</Notice>}
-      <SubmitButton label="신고 내용 확인하기" pendingLabel="저장하는 중입니다" variant="secondary" />
+      <div className="fixed-actions">
+        <SubmitButton label="신고 내용 확인하기" pendingLabel="저장하는 중입니다" variant="primary" />
+      </div>
     </form>
   );
 }

@@ -5,8 +5,9 @@ import { redirect } from "next/navigation";
 
 import { ApiError, api } from "./lib/api";
 import { DEMO_FARMER_ID } from "./lib/demo";
+import { getFarmlandDirectory } from "./lib/farmland";
 import { toKstIso } from "./lib/format";
-import type { FormState } from "./lib/types";
+import type { Allocation, Farmland, FormState } from "./lib/types";
 
 /**
  * 농민 화면의 Server Action. 로그인이 없는 MVP라 권한 검사는 없다(백엔드 미결 사항 8번).
@@ -14,6 +15,7 @@ import type { FormState } from "./lib/types";
  */
 
 const PHOTO_SLOTS = 3;
+const DAMAGE_ITEM_NUMBERS = Array.from({ length: 10 }, (_, index) => index + 1);
 
 function text(formData: FormData, name: string) {
   const value = formData.get(name);
@@ -24,6 +26,32 @@ function text(formData: FormData, name: string) {
 function area(formData: FormData, name: string) {
   const value = text(formData, name);
   return value === undefined ? undefined : Number(value);
+}
+
+function quantity(formData: FormData, prefix: string, itemNo: number) {
+  const value = area(formData, `${prefix}Value${itemNo}`) ?? null;
+  const unit = text(formData, `${prefix}Unit${itemNo}`) ?? null;
+  return value == null && unit == null ? null : { value, unit };
+}
+
+function damageItems(formData: FormData) {
+  if (!formData.has("damageItemsPresent")) return undefined;
+  return DAMAGE_ITEM_NUMBERS.flatMap((itemNo) => {
+    const facilityName = text(formData, `facilityName${itemNo}`);
+    return facilityName ? [{
+      itemNo,
+      facilityName,
+      totalAreaM2: area(formData, `totalArea${itemNo}`) ?? null,
+      reportedQuantity: quantity(formData, "reported", itemNo),
+    }] : [];
+  });
+}
+
+function itemEstimates(formData: FormData) {
+  return DAMAGE_ITEM_NUMBERS.flatMap((itemNo) => {
+    const reportedQuantity = quantity(formData, "estimate", itemNo);
+    return reportedQuantity?.value != null ? [{ itemNo, reportedQuantity }] : [];
+  });
 }
 
 function symptoms(formData: FormData) {
@@ -41,7 +69,12 @@ async function uploadPhotos(formData: FormData, key: string) {
   for (let i = 0; i < PHOTO_SLOTS; i++) {
     const file = formData.get(`photo${i}`);
     if (!(file instanceof File) || file.size === 0) continue;
-    const evidence = await api.uploadEvidence(file, text(formData, `photoSubject${i}`) ?? "", `${key}:photo:${i}`);
+    const damageItemNo = text(formData, `photoDamageItem${i}`);
+    const revision = text(formData, `photoRevision${i}`);
+    const suffix = revision && /^[0-9a-f]{32}$/i.test(revision) ? revision : damageItemNo ?? "unknown";
+    const evidence = await api.uploadEvidence(
+      file, text(formData, `photoSubject${i}`) ?? "", `${key}:photo:${i}:${suffix}`, damageItemNo,
+    );
     ids.push(evidence.id);
   }
   return ids;
@@ -71,34 +104,72 @@ async function tryReview(reportId: number) {
   }
 }
 
+function farmlandFields(parcel: Farmland) {
+  return {
+    location: parcel.address,
+    region: parcel.region,
+    cropType: parcel.cropType,
+    cultivationAreaM2: parcel.cultivationAreaM2,
+  };
+}
+
 export async function createReport(_prev: FormState, formData: FormData): Promise<FormState> {
   const key = text(formData, "idempotencyKey") ?? crypto.randomUUID();
   let reportId: number;
+  let hasPhotos: boolean;
   try {
+    const hasPhotoInput = Array.from({ length: PHOTO_SLOTS }, (_, i) => formData.get(`photo${i}`))
+      .some((value) => value instanceof File && value.size > 0);
+    if (!hasPhotoInput) {
+      return { error: "피해 사진을 한 장 이상 꼭 올려 주세요." };
+    }
+
+    const [clock, farmland] = await Promise.all([
+      api.clock(),
+      getFarmlandDirectory(DEMO_FARMER_ID).catch(() => null),
+    ]);
+    const parcel = farmland?.parcels.length === 1 ? farmland.parcels[0] : undefined;
     const evidenceIds = await uploadPhotos(formData, key);
     const detail = await api.createReport(
       {
         disasterEventId: Number(text(formData, "disasterEventId")),
         farmerId: DEMO_FARMER_ID,
-        location: text(formData, "location"),
-        region: text(formData, "region"),
-        cropType: text(formData, "cropType"),
-        cultivationAreaM2: area(formData, "cultivationAreaM2"),
-        initialDamageAreaM2: area(formData, "initialDamageAreaM2"),
-        observedAt: toKstIso(text(formData, "observedAt") ?? ""),
-        description: text(formData, "description"),
-        symptoms: symptoms(formData),
+        ...(parcel ? farmlandFields(parcel) : {}),
+        observedAt: clock.now,
         evidenceIds,
       },
       key,
     );
     reportId = detail.report.id;
+    hasPhotos = detail.initialObservation.evidences.length > 0;
   } catch (error) {
     return failure(error, formData);
   }
-  await tryReview(reportId);
+  if (hasPhotos) await tryReview(reportId);
   revalidatePath("/", "layout");
-  redirect(`/reports/${reportId}`);
+  redirect(`/reports/${reportId}?step=confirm`);
+}
+
+export async function applyDraftFarmland(
+  reportId: number,
+  _prev: FormState,
+  formData: FormData,
+): Promise<FormState> {
+  try {
+    const farmland = await getFarmlandDirectory(DEMO_FARMER_ID);
+    const parcel = farmland.parcels.find((item) => item.id === text(formData, "parcelId"));
+    if (!parcel) return { error: "신고할 등록 농지를 선택해 주세요." };
+    const { report } = await api.report(reportId);
+    if (report.farmerId !== DEMO_FARMER_ID || report.status !== "DRAFT") {
+      return { error: "수정할 수 있는 신고 초안을 찾지 못했습니다." };
+    }
+    const updated = await api.updateReport(reportId, farmlandFields(parcel));
+    if (updated.initialObservation.evidences.length > 0) await tryReview(reportId);
+  } catch (error) {
+    return failure(error, formData);
+  }
+  revalidatePath("/", "layout");
+  return undefined;
 }
 
 export async function addEvidence(reportId: number, _prev: FormState, formData: FormData): Promise<FormState> {
@@ -125,6 +196,24 @@ export async function reviewReport(reportId: number): Promise<FormState> {
   return undefined;
 }
 
+/** 추가 촬영이 어려운 사유를 같은 신고에 저장하고 제출 확인으로 넘어간다 (Figma 88:463). */
+export async function saveSupplementReason(
+  reportId: number,
+  _prev: FormState,
+  formData: FormData,
+): Promise<FormState> {
+  const choice = text(formData, "reason");
+  const reason = choice === "custom" ? text(formData, "customReason") : choice;
+  if (!reason) return { error: "보완이 어려운 이유를 골라 주세요.", values: keep(formData) };
+  try {
+    await api.updateReport(reportId, { supplementUnavailableReason: reason });
+  } catch (error) {
+    return failure(error, formData);
+  }
+  revalidatePath("/", "layout");
+  redirect(`/reports/${reportId}?step=confirm`);
+}
+
 export async function submitReport(reportId: number, _prev: FormState, formData: FormData): Promise<FormState> {
   try {
     await api.submitReport(reportId, text(formData, "supplementUnavailableReason"));
@@ -149,6 +238,7 @@ export async function addObservation(reportId: number, _prev: FormState, formDat
         description: text(formData, "description"),
         symptoms: symptoms(formData),
         estimatedDamageAreaM2: area(formData, "estimatedDamageAreaM2"),
+        itemEstimates: itemEstimates(formData),
         evidenceIds,
       },
       key,
@@ -205,6 +295,7 @@ export async function updateReport(reportId: number, _prev: FormState, formData:
       cropType: text(formData, "cropType"),
       cultivationAreaM2: area(formData, "cultivationAreaM2"),
       initialDamageAreaM2: area(formData, "initialDamageAreaM2"),
+      damageItems: damageItems(formData),
       observedAt: toKstIso(text(formData, "observedAt") ?? ""),
       description: text(formData, "description"),
       symptoms: symptoms(formData),
@@ -215,4 +306,24 @@ export async function updateReport(reportId: number, _prev: FormState, formData:
   await tryReview(reportId);
   revalidatePath("/", "layout");
   redirect(`/reports/${reportId}`);
+}
+
+/** 관리자 화면: 지금 미배정 신고로 권역별 배치안을 만든다. 승인 전에는 아무것도 확정하지 않는다. */
+export async function proposeAllocation(): Promise<{ allocation?: Allocation; error?: string }> {
+  try {
+    return { allocation: await api.proposeAllocation(crypto.randomUUID()) };
+  } catch (error) {
+    return { error: failure(error)?.error };
+  }
+}
+
+/** 관리자 화면: 배치안을 승인한다. 승인된 신고는 배정 완료 상태가 된다. */
+export async function confirmAllocation(id: number): Promise<{ allocation?: Allocation; error?: string }> {
+  try {
+    const allocation = await api.confirmAllocation(id);
+    revalidatePath("/", "layout");
+    return { allocation };
+  } catch (error) {
+    return { error: failure(error)?.error };
+  }
 }

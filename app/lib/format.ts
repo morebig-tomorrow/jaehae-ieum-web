@@ -1,3 +1,5 @@
+import type { DamageQuantity } from "./types";
+
 /** 백엔드 시각은 한국 시간(+09:00)으로 온다. 화면도 한국 시간으로 보여준다. */
 
 const dateTime = new Intl.DateTimeFormat("ko-KR", {
@@ -32,6 +34,12 @@ export const M2_PER_PYEONG = 3.305785;
 export function toPyeong(m2: number | null | undefined) {
   if (m2 == null || !Number.isFinite(m2) || m2 <= 0) return null;
   return Math.round(m2 / M2_PER_PYEONG);
+}
+
+export function formatDamageQuantity(quantity: DamageQuantity | null | undefined) {
+  return quantity?.value != null && quantity.unit
+    ? `${quantity.value.toLocaleString("ko-KR")}${quantity.unit}`
+    : "미확인";
 }
 
 /** 면적. 값이 없으면 0이 아니라 미확인으로 보여준다. */
@@ -69,4 +77,28 @@ const shortDate = new Intl.DateTimeFormat("ko-KR", {
 
 export function formatShortDate(value: string | null | undefined) {
   return value ? shortDate.format(new Date(value)) : "날짜 미확인";
+}
+
+const monthDayTime = new Intl.DateTimeFormat("ko-KR", {
+  timeZone: "Asia/Seoul",
+  month: "long",
+  day: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+});
+
+/** "12월 11일 09:10" */
+export function formatMonthDayTime(value: string | null | undefined) {
+  return value ? monthDayTime.format(new Date(value)).replace(/\.\s?/g, "") : "미확인";
+}
+
+const kstDay = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul" });
+
+/** 신고 확정일을 1일 차로 센 관찰 일차. 날짜가 없으면 null. */
+export function dayNumberFrom(start: string | null | undefined, value: string | null | undefined) {
+  if (!start || !value) return null;
+  const a = Date.parse(kstDay.format(new Date(start)));
+  const b = Date.parse(kstDay.format(new Date(value)));
+  return Math.round((b - a) / 86_400_000) + 1;
 }

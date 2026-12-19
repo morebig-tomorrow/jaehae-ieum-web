@@ -3,11 +3,12 @@
 import { useActionState, useState } from "react";
 
 import { getDisasterFormConfig } from "../lib/disaster-forms";
-import type { FormState } from "../lib/types";
+import type { DamageItem, FormState } from "../lib/types";
+import { FormAiProgress } from "./ai-progress-overlay";
 import { SubmitButton } from "./buttons";
 import { DamageAreaField } from "./damage-area-field";
 import { ObservedDateField } from "./observed-date-field";
-import { Notice } from "./parts";
+import { Field, inputClass, Notice } from "./parts";
 import { PhotoSlots } from "./photo-slots";
 import { SymptomFields } from "./symptom-fields";
 import { VoiceDescriptionField } from "./voice-description-field";
@@ -19,6 +20,7 @@ export function ObservationForm({
   idempotencyKey,
   defaultObservedAt,
   initialArea,
+  damageItems = [],
   cultivationAreaM2,
 }: {
   action: (prev: FormState, formData: FormData) => Promise<FormState>;
@@ -26,6 +28,7 @@ export function ObservationForm({
   idempotencyKey: string;
   defaultObservedAt: string;
   initialArea?: string;
+  damageItems?: DamageItem[];
   cultivationAreaM2?: number | null;
 }) {
   const [state, formAction] = useActionState(action, undefined);
@@ -54,6 +57,7 @@ export function ObservationForm({
 
   return (
     <form action={formAction} className="space-y-5">
+      <FormAiProgress preset="observation-compare" />
       <input type="hidden" name="idempotencyKey" value={idempotencyKey} />
 
       <ObservedDateField
@@ -81,7 +85,25 @@ export function ObservationForm({
         />
       </section>
 
-      <DamageAreaField
+      {damageItems.length > 0 ? (
+        <fieldset className="space-y-3">
+          <legend className="section-heading">현재 추정 피해물량</legend>
+          {damageItems.map(({ itemNo, facilityName, reportedQuantity }) => (
+            <fieldset key={itemNo} className="grid grid-cols-2 gap-3">
+              <legend>{itemNo}. {facilityName}</legend>
+              <Field label="물량">
+                <input name={`estimateValue${itemNo}`} type="number" min={0} step="any"
+                  defaultValue={v[`estimateValue${itemNo}`]} className={inputClass} />
+              </Field>
+              <Field label="단위">
+                <input name={`estimateUnit${itemNo}`} maxLength={30} placeholder="㎡, 주, 동"
+                  defaultValue={v[`estimateUnit${itemNo}`] ?? reportedQuantity?.unit ?? ""} className={inputClass} />
+              </Field>
+            </fieldset>
+          ))}
+        </fieldset>
+      ) : (
+        <DamageAreaField
         name="estimatedDamageAreaM2"
         label="현재 내가 추정한 피해 면적"
         cultivationAreaM2={cultivationAreaM2}
@@ -90,6 +112,7 @@ export function ObservationForm({
           initialArea ? `최초 신고한 ${initialArea}도 그대로 남아요.` : undefined
         }
       />
+      )}
 
       <section className="space-y-2.5">
         <div>
@@ -100,15 +123,18 @@ export function ObservationForm({
         </div>
         <PhotoSlots
           defaults={disasterForm.photoDefaults}
+          damageItems={damageItems}
           guideText={disasterForm.photoGuide}
         />
       </section>
 
       {state?.error && <Notice tone="red">{state.error} 사진은 다시 골라 주세요.</Notice>}
-      <SubmitButton
-        label="추가 기록 저장하기"
-        pendingLabel="사진을 올리고 AI가 이전 기록과 비교하는 중입니다"
-      />
+      <div className="fixed-actions">
+        <SubmitButton
+          label="추가 기록 저장하기"
+          pendingLabel="사진을 올리고 AI가 이전 기록과 비교하는 중입니다"
+        />
+      </div>
     </form>
   );
 }
