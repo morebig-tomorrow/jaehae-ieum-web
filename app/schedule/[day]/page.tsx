@@ -10,11 +10,12 @@ import { Day3Guide, Day5Guide } from "../day-guides";
 type DayPageProps = PageProps<"/schedule/[day]">;
 
 /** 날짜별 관찰 안내: 3일 차는 Figma 16, 5일 차는 Figma 17. */
-async function DayGuide({ params }: Pick<DayPageProps, "params">) {
-  const { day } = await params;
+async function DayGuide({ params, searchParams }: DayPageProps) {
+  const [{ day }, { reportId }] = await Promise.all([params, searchParams]);
   const dayNumber = Number(day);
   const reports = await api.myReports(DEMO_FARMER_ID);
-  const report = reports.find(({ status }) => status !== "DRAFT");
+  const submitted = reports.filter(({ status }) => status !== "DRAFT");
+  const report = reportId ? submitted.find(({ id }) => String(id) === reportId) : submitted[0];
   if (!report) notFound();
   const timeline = await api.timeline(report.id);
   const checkpoint = timeline.checkpoints.find(
@@ -31,7 +32,7 @@ async function DayGuide({ params }: Pick<DayPageProps, "params">) {
   return (
     <>
       <DesignHeader
-        back="/schedule"
+        back={`/schedule?reportId=${report.id}`}
         title={`${dayNumber}일 차 다시 살펴보기`}
         borderless
         farmerNavActive="schedule"
@@ -55,28 +56,25 @@ async function DayGuide({ params }: Pick<DayPageProps, "params">) {
                 />
               )}
               <div className="fixed-actions">
-                {isLast || checkpoint.state === "DUE" ? (
-                  <Link
-                    href={`/reports/${report.id}/observations/new`}
-                    className="design-button primary"
-                  >
-                    추가 피해 기록하기
+                {isLast ? (
+                  <Link href="/reports" className="design-button primary">
+                    내 신고 보기
                   </Link>
                 ) : (
-                  <Link
-                    href={`/schedule/${next.dayNumber}`}
-                    className="design-button primary"
-                  >
-                    {next.dayNumber}일 차 안내 보기
-                  </Link>
-                )}
-                {!isLast && (
-                  <Link
-                    href={`/reports/${report.id}`}
-                    className="design-button ghost"
-                  >
-                    신고 상세 보기
-                  </Link>
+                  <>
+                    <Link
+                      href={`/schedule/${next.dayNumber}?reportId=${report.id}`}
+                      className="design-button primary"
+                    >
+                      {next.dayNumber}일 차 안내 보기
+                    </Link>
+                    <Link
+                      href={`/reports/${report.id}`}
+                      className="design-button ghost"
+                    >
+                      신고 상세 보기
+                    </Link>
+                  </>
                 )}
               </div>
             </section>
@@ -87,7 +85,7 @@ async function DayGuide({ params }: Pick<DayPageProps, "params">) {
   );
 }
 
-export default function Page({ params }: DayPageProps) {
+export default function Page({ params, searchParams }: DayPageProps) {
   return (
     <Suspense
       fallback={
@@ -96,7 +94,7 @@ export default function Page({ params }: DayPageProps) {
         </main>
       }
     >
-      <DayGuide params={params} />
+      <DayGuide params={params} searchParams={searchParams} />
     </Suspense>
   );
 }

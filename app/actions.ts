@@ -5,9 +5,15 @@ import { redirect } from "next/navigation";
 
 import { ApiError, api } from "./lib/api";
 import { DEMO_FARMER_ID } from "./lib/demo";
+import { parseFarmerProfileCookie } from "./lib/farmer-profile";
+import {
+  clearFarmerProfileCookie,
+  getFarmerProfile,
+  setFarmerProfileCookie,
+} from "./lib/farmer-session";
 import { getFarmlandDirectory } from "./lib/farmland";
 import { toKstIso } from "./lib/format";
-import type { Allocation, Farmland, FormState } from "./lib/types";
+import type { Allocation, Farmland, FormState, InspectionInput, Supplement } from "./lib/types";
 
 /**
  * 농민 화면의 Server Action. 로그인이 없는 MVP라 권한 검사는 없다(백엔드 미결 사항 8번).
@@ -120,21 +126,56 @@ export async function createReport(_prev: FormState, formData: FormData): Promis
   try {
     const hasPhotoInput = Array.from({ length: PHOTO_SLOTS }, (_, i) => formData.get(`photo${i}`))
       .some((value) => value instanceof File && value.size > 0);
-    if (!hasPhotoInput) {
+    const isTextReport = text(formData, "entryMode") === "text";
+    const supplementUnavailableReason = text(formData, "supplementUnavailableReason");
+    if (!hasPhotoInput && !isTextReport) {
       return { error: "피해 사진을 한 장 이상 꼭 올려 주세요." };
     }
+    if (isTextReport && (!text(formData, "description") || !supplementUnavailableReason)) {
+      return { error: "피해 상황과 사진을 첨부하기 어려운 이유를 적어 주세요.", values: keep(formData) };
+    }
 
-    const [clock, farmland] = await Promise.all([
+    const [clock, profile, farmland] = await Promise.all([
       api.clock(),
+      getFarmerProfile(),
       getFarmlandDirectory(DEMO_FARMER_ID).catch(() => null),
     ]);
-    const parcel = farmland?.parcels.length === 1 ? farmland.parcels[0] : undefined;
+    const availableParcels = profile?.parcels.length ? profile.parcels : (farmland?.parcels ?? []);
+    const farmlandMode = text(formData, "farmlandMode");
+    const requestedParcelId = text(formData, "parcelId");
+    const selectedParcel =
+      requestedParcelId
+        ? availableParcels.find((item) => item.id === requestedParcelId)
+        : availableParcels.length === 1
+          ? availableParcels[0]
+          : undefined;
+
+    const farmlandPayload =
+      farmlandMode === "manual"
+        ? {
+            location: text(formData, "location"),
+            region: text(formData, "region"),
+            cropType: text(formData, "cropType"),
+            cultivationAreaM2: area(formData, "cultivationAreaM2"),
+          }
+        : selectedParcel
+          ? farmlandFields(selectedParcel)
+          : {};
+
     const evidenceIds = await uploadPhotos(formData, key);
+    const initialDamageAreaM2 = area(formData, "initialDamageAreaM2");
+    const description = text(formData, "description");
+    const reportedSymptoms = symptoms(formData);
+    const reportedItems = damageItems(formData);
     const detail = await api.createReport(
       {
         disasterEventId: Number(text(formData, "disasterEventId")),
         farmerId: DEMO_FARMER_ID,
-        ...(parcel ? farmlandFields(parcel) : {}),
+        ...farmlandPayload,
+        ...(initialDamageAreaM2 !== undefined ? { initialDamageAreaM2 } : {}),
+        ...(description ? { description } : {}),
+        ...(reportedSymptoms.length > 0 ? { symptoms: reportedSymptoms } : {}),
+        ...(reportedItems ? { damageItems: reportedItems } : {}),
         observedAt: clock.now,
         evidenceIds,
       },
@@ -142,6 +183,9 @@ export async function createReport(_prev: FormState, formData: FormData): Promis
     );
     reportId = detail.report.id;
     hasPhotos = detail.initialObservation.evidences.length > 0;
+    if (isTextReport && supplementUnavailableReason) {
+      await api.updateReport(reportId, { supplementUnavailableReason });
+    }
   } catch (error) {
     return failure(error, formData);
   }
@@ -194,6 +238,76 @@ export async function reviewReport(reportId: number): Promise<FormState> {
   }
   revalidatePath("/", "layout");
   return undefined;
+}
+
+export async function reviewAndShowReport(reportId: number): Promise<FormState> {
+  const result = await reviewReport(reportId);
+  if (result?.error) return result;
+  redirect(`/reports/${reportId}`);
+}
+
+export async function decideSupplement(reportId: number, supplementId: number, status: string): Promise<FormState> {
+  if (status !== "ACCEPTED" && status !== "DEFERRED" && status !== "NEEDS_REVIEW") return { error: "검토 결과를 선택해 주세요." };
+  let saved: Supplement;
+  try {
+    const supplements = await api.supplements(reportId);
+    if (!supplements.some(({ id }) => id === supplementId)) return { error: "이 신고의 보완 자료를 찾을 수 없어요." };
+    saved = await api.reviewSupplement(supplementId, status);
+  } catch (error) {
+    return failure(error);
+  }
+  revalidatePath("/official", "layout");
+  redirect(`/official/reports/${reportId}?view=result&supplementId=${saved.id}`);
+}
+
+export async function deliverInspection(reportId: number, body: InspectionInput, attachments: FormData): Promise<FormState> {
+  const key = text(attachments, "idempotencyKey");
+  const files = attachments.getAll("photo");
+  if (!key || files.length === 0 || files.length > 3 || !body.inspectorName.trim()) {
+    return { error: "조사원 이름과 현장 사진을 입력해 주세요." };
+  }
+  if (!files.every((file): file is File => file instanceof File && ["image/jpeg", "image/png"].includes(file.type) && file.size > 0 && file.size <= 10 * 1024 * 1024)) {
+    return { error: "JPEG 또는 PNG 현장 사진을 한 장당 10MB 이하로 선택해 주세요." };
+  }
+  try {
+    const evidenceIds = [];
+    for (const [index, file] of files.entries()) {
+      const revision = text(attachments, `revision${index}`);
+      const evidence = await api.uploadEvidence(file, "", `${key}:photo:${revision ?? index}`, undefined, "INSPECTOR");
+      evidenceIds.push(evidence.id);
+    }
+    const { report } = await api.report(reportId);
+    if (report.status === "ASSIGNED") await api.startInspection(reportId);
+    await api.recordInspection(reportId, { ...body, evidenceIds }, key);
+  } catch (error) {
+    return failure(error);
+  }
+}
+
+export async function updateInspectionDocument(
+  reportId: number,
+  documentId: number | null,
+  _state: FormState,
+  form: FormData,
+): Promise<FormState> {
+  const intent = text(form, "intent");
+  try {
+    if (intent === "create") {
+      await api.createInspectionDocument(reportId, `official-register-${reportId}`);
+    } else if (intent === "revise" && documentId != null) {
+      const opinions = (text(form, "opinion") ?? "").split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+      if (!opinions.length) return { error: "조사 의견을 입력해 주세요." };
+      await api.reviseInspectionDocument(reportId, documentId, opinions);
+    } else if (intent === "confirm" && documentId != null) {
+      await api.confirmInspectionDocument(reportId, documentId);
+    } else {
+      return { error: "조사대장에 적용할 작업을 찾을 수 없어요." };
+    }
+  } catch (error) {
+    return failure(error);
+  }
+  revalidatePath("/official", "layout");
+  redirect(`/official/reports/${reportId}?view=ledger`);
 }
 
 /** 추가 촬영이 어려운 사유를 같은 신고에 저장하고 제출 확인으로 넘어간다 (Figma 88:463). */
@@ -326,4 +440,31 @@ export async function confirmAllocation(id: number): Promise<{ allocation?: Allo
   } catch (error) {
     return { error: failure(error)?.error };
   }
+}
+
+/** 농민 온보딩: 입력한 농가 정보를 쿠키에 저장하고 농민 홈(또는 요청 경로)으로 이동한다. */
+export async function saveFarmerProfile(_prev: FormState, formData: FormData): Promise<FormState> {
+  const raw = text(formData, "profileJson");
+  const profile = parseFarmerProfileCookie(raw);
+  if (!profile) {
+    return { error: "필수 농가 정보와 농지를 1곳 이상 입력해 주세요." };
+  }
+  await setFarmerProfileCookie({
+    ...profile,
+    completedAt: new Date().toISOString(),
+  });
+  const nextRaw = text(formData, "next");
+  const nextPath =
+    nextRaw && nextRaw.startsWith("/") && !nextRaw.startsWith("//") ? nextRaw : "/farmer";
+  revalidatePath("/farmer");
+  revalidatePath("/reports/new");
+  redirect(nextPath);
+}
+
+/** 농민 온보딩 초기화: 처음부터 다시 테스트할 수 있게 저장된 농가 정보를 비운다. */
+export async function resetFarmerProfile(): Promise<void> {
+  await clearFarmerProfileCookie();
+  revalidatePath("/farmer");
+  revalidatePath("/reports/new");
+  redirect("/farmer");
 }

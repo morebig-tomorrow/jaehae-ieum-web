@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import {
   addEvidence,
   applyDraftFarmland,
+  reviewAndShowReport,
   reviewReport,
   saveSupplementReason,
   submitReport,
@@ -12,25 +13,29 @@ import { api } from "@/app/lib/api";
 import { DEMO_FARMER_ID, DEMO_FARMER_LABEL } from "@/app/lib/demo";
 import { getFarmlandDirectory } from "@/app/lib/farmland";
 import { formatArea, formatDamageQuantity, formatShortDate } from "@/app/lib/format";
-import { disasterLabel, FIELD_LABEL, STATUS_LABEL } from "@/app/lib/labels";
+import { disasterLabel, FIELD_LABEL, STATUS_LABEL, SUBJECT_LABEL } from "@/app/lib/labels";
 import { PHOTO_DAMAGE_STYLE, photoDamageFindings, photoDamageStatus } from "@/app/lib/photo-damage";
 import { getDemoReport } from "@/app/lib/report-page";
-import type { ReviewResult } from "@/app/lib/types";
+import type { DamageItem, Evidence, ReviewResult } from "@/app/lib/types";
 import { ActionButton } from "@/app/ui/buttons";
 import { DesignHeader, FarmerPcFooter } from "@/app/ui/design-shell";
 import { DraftFarmlandForm } from "@/app/ui/draft-farmland-form";
 import { EvidenceForm } from "@/app/ui/evidence-form";
 import { EvidenceGrid, photoLabels } from "@/app/ui/evidence-grid";
+import { EvidenceImage } from "@/app/ui/evidence-image";
 import { Findings } from "@/app/ui/findings";
 import { FigmaIcon } from "@/app/ui/figma-icon";
 import { Badge, Notice, Skeleton } from "@/app/ui/parts";
 import { ReasonForm } from "@/app/ui/reason-form";
+import { ReportManageActions } from "@/app/ui/report-manage-actions";
+import { ReportSteps } from "@/app/ui/report-steps";
 import { reviewHeadline, ReviewStepView } from "@/app/ui/review-result";
 import { SubmitForm } from "@/app/ui/submit-form";
 
 async function ReportContent({ params, searchParams }: PageProps<"/reports/[id]">) {
   const { id } = await params;
   const { report, initialObservation, latestReview, missingFields } = await getDemoReport(id);
+  const { step, itemNo } = await searchParams;
   const draft = report.status === "DRAFT";
   const disaster = (await api.disasters()).find(({ id: did }) => did === report.disasterEventId);
 
@@ -56,7 +61,7 @@ async function ReportContent({ params, searchParams }: PageProps<"/reports/[id]"
         <DesignHeader back="/reports" title="신고 상세" borderless farmerNavActive="reports" />
         <div className="farmer-home-surface farmer-plain with-fixed-actions">
           <main className="farmer-width farmer-responsive-width farmer-main farmer-responsive-main">
-            <div className="farmer-detail-grid space-y-4 lg:space-y-0">
+            <div className="farmer-detail-grid space-y-4">
               {/* Left summary card (Figma 134:420 left & 88:697 top) */}
               <section className="farmer-page-card farmer-card-mobile-plain">
                 <div>
@@ -85,6 +90,31 @@ async function ReportContent({ params, searchParams }: PageProps<"/reports/[id]"
                   </span>
                 </div>
 
+                {/* 신고 관리 (수정·삭제) — Figma 88:697 / 192:863 / 250:1144 */}
+                <ReportManageActions
+                  reportId={report.id}
+                  reportNumber={report.reportNumber}
+                  title={[
+                    report.region,
+                    report.cropType || "작물",
+                    disaster ? `(${disasterLabel(disaster.disasterType)})` : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" ")}
+                  summary={`최초 신고 ${formatArea(report.initialDamageAreaM2)} · 기록 ${timeline.entries.length}건 포함`}
+                  canManage={report.status === "SUBMITTED"}
+                />
+
+                {(report.damageItems?.length ?? 0) > 1 && (
+                  <section className="space-y-2">
+                    <h2 className="section-heading">피해 항목별 최초 기록</h2>
+                    <DamageItemCards
+                      items={report.damageItems ?? []}
+                      evidences={initialObservation.evidences}
+                      itemHref={(no) => `/reports/${report.id}/observations/${initialObservation.id}?itemNo=${no}`}
+                    />
+                  </section>
+                )}
                 {/* Figma 13 모바일에는 없고 PC(134:420)에만 있다 */}
                 {pct != null && latestArea != null && (
                   <div className="damage-meter farmer-pc-only">
@@ -103,13 +133,7 @@ async function ReportContent({ params, searchParams }: PageProps<"/reports/[id]"
                 )}
 
                 <div className="farmer-pc-only flex flex-col gap-2.5 pt-1">
-                  <Link
-                    href={`/reports/${report.id}/observations/new`}
-                    className="design-button primary"
-                  >
-                    추가 피해 기록하기
-                  </Link>
-                  <Link href="/schedule" className="design-button full">
+                  <Link href={`/schedule?reportId=${report.id}`} className="design-button primary">
                     관찰 일정 확인
                   </Link>
                 </div>
@@ -128,12 +152,68 @@ async function ReportContent({ params, searchParams }: PageProps<"/reports/[id]"
   }
 
   await io();
-  const { step } = await searchParams;
   const evidences = initialObservation.evidences;
   const review = latestReview?.source === "LIVE" && latestReview.status === "COMPLETED" ? (latestReview.result as ReviewResult | null) : null;
   const missing = review?.missing_evidence ?? [];
   const needsMore = evidences.length === 0 || !review || missing.length > 0;
   const base = `/reports/${report.id}`;
+  const items = report.damageItems ?? [];
+  const selectedItem = items.find((item) => String(item.itemNo) === itemNo);
+  const visibleEvidence = selectedItem ? evidences.filter((photo) => photo.damageItemNo === selectedItem.itemNo || (items.length === 1 && photo.damageItemNo == null)) : evidences;
+
+  if (step === "photos" || step === "photo-status") {
+    const isStatus = step === "photo-status";
+    return (
+      <DraftFrame back={base} title={isStatus ? "촬영 대상별 AI 확인 상태" : "피해 사진"}>
+        {!isStatus && <ReportSteps step={2} />}
+        <div>
+          <h1 className="screen-title">{isStatus ? "촬영 대상별 사진" : "피해를 사진으로 남겨요"}</h1>
+          <p className="support-text">{isStatus ? "이 신고에 올린 사진과 마지막 AI 검토 결과를 확인하세요." : "처음 찍은 사진은 신고 내역에 그대로 남아요."}</p>
+        </div>
+        {items.length > 1 && (
+          <nav aria-label="피해 항목별 사진" className="flex flex-wrap gap-2">
+            <Link className="design-button" aria-current={!selectedItem ? "page" : undefined} href={`${base}?step=${step}`}>전체 사진</Link>
+            {items.map((item) => (
+              <Link key={item.itemNo} className={`design-button ${item === selectedItem ? "primary" : ""}`}
+                aria-current={item === selectedItem ? "page" : undefined}
+                href={`${base}?step=${step}&itemNo=${item.itemNo}`}>피해 {item.itemNo} · {item.facilityName}</Link>
+            ))}
+          </nav>
+        )}
+        {isStatus ? (
+          <div className="grid gap-3">
+            {visibleEvidence.map((photo) => {
+              const quality = review?.evidence_quality?.find((entry) => String(entry.evidence_id) === String(photo.id));
+              const satisfied = review?.satisfied_evidence?.some((entry) => entry.evidence_ids?.map(String).includes(String(photo.id)));
+              const label = quality?.overall === "POOR" ? "다시 촬영 권장" : quality?.overall === "GOOD" || satisfied ? "촬영 적합" : "미확인";
+              return (
+                <section className="space-y-2 rounded-xl border border-[var(--line)] p-3" key={photo.id}>
+                  <h2 className="section-heading">{SUBJECT_LABEL[photo.subject]}</h2>
+                  <EvidenceImage src={photo.url} alt={SUBJECT_LABEL[photo.subject]} />
+                  <Badge tone={label === "촬영 적합" ? "green" : label === "다시 촬영 권장" ? "amber" : "neutral"}>{label}</Badge>
+                  {quality?.note && <p className="support-text">{quality.note}</p>}
+                </section>
+              );
+            })}
+            {!visibleEvidence.length && <p className="support-text">첨부한 사진이 없어요.</p>}
+          </div>
+        ) : <EvidenceGrid evidences={visibleEvidence} />}
+        <div className="screen-actions">
+          {isStatus ? <Link href={`${base}?step=photos`} className="design-button primary">사진 추가하기</Link> : (
+            <>
+              <EvidenceForm action={addEvidence.bind(null, report.id)} damageItems={selectedItem ? [selectedItem] : items}
+                idempotencyKey={crypto.randomUUID()} />
+              <ActionButton action={reviewAndShowReport.bind(null, report.id)}
+                label="AI로 사진 확인하기" pendingLabel="AI가 사진을 확인하는 중입니다"
+                variant="secondary" aiPreset="photo-review" />
+              <Link href={base} className="design-button">AI 사진 검토 결과 보기</Link>
+            </>
+          )}
+          <Link href={`${base}?step=confirm`} className="design-button ghost">신고 내용 확인하기</Link>
+        </div>
+      </DraftFrame>
+    );
+  }
 
   if (step === "reason") {
     return (
@@ -160,10 +240,34 @@ async function ReportContent({ params, searchParams }: PageProps<"/reports/[id]"
         ? Math.min(100, Math.round((report.initialDamageAreaM2 / report.cultivationAreaM2) * 100))
         : null;
     return (
-      <DraftFrame back={base} title="신고 초안 검토">
+      <DraftFrame back={base} title="신고 초안 검토" sidebar={
+        <>
+          <section className="ax-panel">
+            <h2 className="section-heading">제출 전 확인</h2>
+            <p className="support-text">제출하면 피해 항목별 최초 신고와 첨부 사진이 보존돼요.</p>
+            <dl className="report-summary">
+              <div><dt>재해 유형</dt><dd>{disaster ? disasterLabel(disaster.disasterType) : "미확인"}</dd></div>
+              <div><dt>작성한 피해 현황</dt><dd>{items.length} / 10건</dd></div>
+              <div><dt>첨부 사진</dt><dd>{evidences.length}장</dd></div>
+            </dl>
+          </section>
+          <section className="ax-panel">
+            <h2 className="section-heading">다음에 확인할 일</h2>
+            <p className="support-text">신고를 제출한 뒤 관찰 일정에서 다시 살펴볼 날짜를 확인하세요.</p>
+            <ul className="space-y-2 text-sm">
+              <li><strong>3일 차 관찰</strong> · 같은 대상에서 기존 피해를 확인해요.</li>
+              <li><strong>5일 차 관찰</strong> · 농지 전경과 새 증상을 확인해요.</li>
+            </ul>
+          </section>
+        </>
+      }>
+        <ReportSteps
+          step={3}
+          labels={["기본정보 · 피해정보 (최대 10건)", "사진 첨부 · AI 검토", "내용 확인 · 접수"]}
+        />
         <div>
           <h1 className="screen-title">자동 작성한 신고 초안을 확인하세요</h1>
-          <p className="support-text">내용을 확인하고 제출하면 공무원 화면에 표시돼요.</p>
+          <p className="support-text">{items.length} / 10건 작성 · 내용을 확인하고 제출하면 공무원 화면에 표시돼요.</p>
         </div>
 
         <div className="report-summary">
@@ -198,19 +302,9 @@ async function ReportContent({ params, searchParams }: PageProps<"/reports/[id]"
                 {draftPct != null ? ` (약 ${draftPct}%)` : ""}
               </dd>
             </div>
-            {(report.damageItems ?? []).map((item) => (
-              <div key={item.itemNo}>
-                <dt>{item.itemNo}. {item.facilityName}</dt>
-                <dd>총 {formatArea(item.totalAreaM2)} · 피해물량 {formatDamageQuantity(item.reportedQuantity)}</dd>
-              </div>
-            ))}
             <div>
               <dt>첨부 사진</dt>
               <dd>{evidences.length}장</dd>
-            </div>
-            <div>
-              <dt>지급통장 · 동의</dt>
-              <dd>농협 302-0123-4567-81 · 동의함</dd>
             </div>
             {report.supplementUnavailableReason && (
               <div>
@@ -220,6 +314,12 @@ async function ReportContent({ params, searchParams }: PageProps<"/reports/[id]"
             )}
           </dl>
         </div>
+        {items.length > 0 && (
+          <section className="space-y-2">
+            <h2 className="section-heading">피해 항목별 내용</h2>
+            <DamageItemCards items={items} evidences={evidences} itemHref={() => `${base}/edit`} actionLabel="수정" />
+          </section>
+        )}
 
         {needsFarmland && !!farmland?.parcels.length && (
           <DraftFarmlandForm directory={farmland} action={applyDraftFarmland.bind(null, report.id)} />
@@ -263,6 +363,13 @@ async function ReportContent({ params, searchParams }: PageProps<"/reports/[id]"
           </Notice>
         )}
 
+        <Link
+          href={`${base}/edit#damage-items`}
+          className="design-button full border border-dashed border-[var(--peach-border)] bg-[var(--peach-bg)] text-[14px] text-[var(--active)]"
+        >
+          + 피해 내용 더 추가하기 ({items.length} / 10건)
+        </Link>
+
         <p className="demo-notice">제출된 신고는 담당자 확인 후 현장조사가 배정돼요.</p>
 
         <div className="screen-actions">
@@ -287,62 +394,136 @@ async function ReportContent({ params, searchParams }: PageProps<"/reports/[id]"
 
   const addLabel = missing.length === 1 ? `${missing[0].label} 추가` : "사진 추가";
   return (
-    <DraftFrame back={`${base}/edit`} title="사진 사전검토">
-      <div>
-        <h1 className="screen-title">{reviewHeadline(latestReview)}</h1>
-        <p className="support-text">사진에서 보이는 내용과 추가로 확인할 점을 살펴보세요.</p>
-      </div>
+    <>
+      <DesignHeader back={`${base}?step=photos`} title="사진 사전검토" borderless farmerNavActive="reports" />
+      <div className="farmer-home-surface draft-surface">
+        <main className="farmer-width farmer-responsive-width farmer-main farmer-responsive-main form-main">
+          <ReportSteps
+            step={2}
+            labels={["피해 정보 (최대 10건)", "사진 첨부 · AI 검토", "내용 확인 · 접수"]}
+          />
 
-      <ReviewStepView
-        analysis={latestReview}
-        damageItems={report.damageItems}
-        addPhoto={
-          <details className="photo-add">
-            <summary className="design-button full">
-              <FigmaIcon name="camera" size={20} />
-              {addLabel}
-            </summary>
-            <div className="mt-3">
-              <EvidenceForm
-                action={addEvidence.bind(null, report.id)}
+          <div className="ax-two-col">
+            {/* 좌측 카드: AI 사진 사전검토 결과 (Figma 03 · 192:622) */}
+            <section className="ax-panel">
+              <div>
+                <h1 className="screen-title">{reviewHeadline(latestReview)}</h1>
+                <p className="support-text">사진에서 보이는 내용과 추가로 확인할 점을 살펴보세요.</p>
+              </div>
+
+              <ReviewStepView
+                analysis={latestReview}
                 damageItems={report.damageItems}
-                idempotencyKey={crypto.randomUUID()}
+                addPhoto={
+                  <Link href={`${base}?step=photos`} className="design-button full">
+                    <FigmaIcon name="camera" size={20} />
+                    {addLabel}
+                  </Link>
+                }
               />
-            </div>
-          </details>
-        }
-      />
 
-      {(!latestReview || latestReview.status === "FAILED" || latestReview.source !== "LIVE") && (
-        <ActionButton
-          action={reviewReport.bind(null, report.id)}
-          label="AI 사진 다시 확인하기"
-          pendingLabel="AI가 사진을 검토하는 중입니다"
-          variant="secondary"
-          aiPreset="photo-review"
-        />
-      )}
+              {(!latestReview || latestReview.status === "FAILED" || latestReview.source !== "LIVE") && (
+                <ActionButton
+                  action={reviewReport.bind(null, report.id)}
+                  label="AI 사진 다시 확인하기"
+                  pendingLabel="AI가 사진을 검토하는 중입니다"
+                  variant="secondary"
+                  aiPreset="photo-review"
+                />
+              )}
 
-      {evidences.length > 0 && (
-        <details className="history-details">
-          <summary>첨부한 사진 보기 ({evidences.length}장)</summary>
-          <div className="mt-3">
-            <EvidenceGrid evidences={evidences} />
+              <div className="ax-actions">
+                <Link href={`${base}?step=confirm`} className="design-button primary">
+                  신고 내용 확인하기
+                </Link>
+                <Link href={`${base}/edit`} className="design-button full">
+                  피해 정보·사진 수정
+                </Link>
+              </div>
+            </section>
+
+            {/* 우측 카드: 필수 사진 보강 확인 & 첨부 기준 (Figma 03 · 192:622) */}
+            <section className="ax-panel">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-[18px] font-bold tracking-tight text-[var(--foreground)]">
+                  필수 사진 보강 확인
+                </h2>
+                <span className="rounded-full bg-[#edfaf6] px-2.5 py-1 text-[11.5px] font-bold text-[#075445]">
+                  사진 {evidences.length}장 첨부됨
+                </span>
+              </div>
+
+              {evidences.length > 0 ? (
+                <EvidenceGrid evidences={evidences} />
+              ) : (
+                <div className="callout-amber">
+                  <p>아직 첨부된 사진이 없어요. 왼쪽에서 피해 사진을 추가해 주세요.</p>
+                </div>
+              )}
+
+              {evidences.length > 0 && !needsMore && (
+                <div className="flex items-start gap-3 rounded-2xl border border-[#b7e4c7] bg-[#edfaf6] p-3.5">
+                  <FigmaIcon name="2d-check-complete" size={30} />
+                  <div className="min-w-0 flex-1">
+                    <strong className="block text-[14px] font-bold text-[#075445]">
+                      사유재산 피해신고 필수 증빙 사진 {evidences.length}장 충족
+                    </strong>
+                    <p className="mt-0.5 text-[12px] leading-relaxed text-[#1f513f]">
+                      근접(과실 상처·잎)과 밭 전경 컬러 사진이 모두 첨부돼 관할 담당자 현장조사 대조가
+                      가능합니다.
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              <div className="rounded-2xl bg-[#f9fafb] px-4 py-3.5">
+                <h3 className="text-[13.5px] font-bold text-[var(--foreground)]">
+                  피해 사진 필수 첨부 기준 (행안부·농식품부)
+                </h3>
+                <ul className="mt-2 space-y-1 text-[12px] leading-relaxed text-[#4e5968]">
+                  <li>• 근접 사진(1장 이상): 과실 상처·낙과·변색 및 주변 잎 상태 확인용</li>
+                  <li>• 밭 전경 사진(1장 이상): 제주 돌담·하우스 아치 등 피해 범위 식별용</li>
+                  <li>• 사진 미첨부 시 접수가 제한되며, 이후 변화는 3·5일 차에 추가 기록해요.</li>
+                </ul>
+              </div>
+
+              <Link
+                href={`${base}?step=photo-status`}
+                className="mt-auto flex items-center justify-between gap-2 rounded-xl border border-[var(--line-strong)] bg-white px-4 py-3 text-[13.5px] font-semibold text-[var(--foreground)] transition hover:bg-[var(--fill)]"
+              >
+                <span>촬영 대상별 AI 확인 상태 자세히 보기</span>
+                <span className="font-bold text-[var(--accent)]">상태 보기 →</span>
+              </Link>
+            </section>
           </div>
-        </details>
-      )}
-
-      <div className="screen-actions">
-        <Link href={`${base}?step=confirm`} className="design-button primary">
-          신고 내용 확인하기
-        </Link>
-        {needsMore && (
-          <Link href={`${base}?step=reason`} className="design-button ghost">
-            사진을 더 찍기 어려워요
-          </Link>
-        )}
+        </main>
       </div>
-    </DraftFrame>
+      <FarmerPcFooter />
+    </>
+  );
+}
+
+function DamageItemCards({ items, evidences, itemHref, actionLabel = "원본 보기" }: {
+  items: DamageItem[];
+  evidences: Evidence[];
+  itemHref: (itemNo: number) => string;
+  actionLabel?: string;
+}) {
+  return (
+    <ul className="grid gap-2">
+      {items.map((item) => {
+        const count = evidences.filter((photo) => photo.damageItemNo === item.itemNo || (items.length === 1 && photo.damageItemNo == null)).length;
+        return (
+          <li className="flex flex-wrap items-center gap-2 rounded-xl border border-[var(--line)] bg-white p-3.5" key={item.itemNo}>
+            <div className="min-w-0 flex-1">
+              <strong>피해 {item.itemNo} · {item.facilityName}</strong>
+              <p className="support-text">총 {formatArea(item.totalAreaM2)} · 신고 {formatDamageQuantity(item.reportedQuantity)} · 사진 {count}장</p>
+            </div>
+            <Link href={itemHref(item.itemNo)} className="design-button" aria-label={`피해 ${item.itemNo} ${actionLabel}`}>{actionLabel}</Link>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
@@ -351,19 +532,25 @@ function DraftFrame({
   back,
   title,
   children,
+  sidebar,
 }: {
   back: string;
   title: string;
   children: React.ReactNode;
+  sidebar?: React.ReactNode;
 }) {
   return (
     <>
       <DesignHeader back={back} title={title} borderless farmerNavActive="reports" />
       <div className="farmer-home-surface draft-surface">
         <main className="farmer-width farmer-responsive-width farmer-main farmer-responsive-main form-main draft-step">
-          <section className="farmer-page-card farmer-card-mobile-plain draft-step-card">{children}</section>
+          <div className={sidebar ? "farmer-home-grid" : undefined}>
+            <section className={`farmer-page-card farmer-card-mobile-plain ${sidebar ? "" : "draft-step-card"}`}>{children}</section>
+            {sidebar && <aside className="farmer-pc-only space-y-4">{sidebar}</aside>}
+          </div>
         </main>
       </div>
+      <FarmerPcFooter />
     </>
   );
 }
@@ -434,10 +621,7 @@ function ReportTimeline({
       </ol>
 
       <div className="farmer-mobile-only fixed-actions">
-        <Link href={`/reports/${reportId}/observations/new`} className="design-button primary">
-          추가 피해 기록하기
-        </Link>
-        <Link href="/schedule" className="design-button full">
+        <Link href={`/schedule?reportId=${reportId}`} className="design-button primary">
           관찰 일정 확인
         </Link>
       </div>

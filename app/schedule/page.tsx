@@ -9,17 +9,16 @@ import { FigmaIcon } from "../ui/figma-icon";
 import { Skeleton } from "../ui/parts";
 import { Day3Guide, Day5Guide } from "./day-guides";
 
-async function ScheduleContent() {
-  const [reports, clock] = await Promise.all([
+async function ScheduleContent({ searchParams }: Pick<PageProps<"/schedule">, "searchParams">) {
+  const [reports, clock, { reportId }] = await Promise.all([
     api.myReports(DEMO_FARMER_ID),
     api.clock(),
+    searchParams,
   ]);
-  const activeReport = reports.find(({ status }) => status !== "DRAFT");
+  const submitted = reports.filter(({ status }) => status !== "DRAFT");
+  const activeReport = submitted.find(({ id }) => String(id) === reportId) ?? submitted[0];
   const timeline = activeReport ? await api.timeline(activeReport.id) : null;
   const checkpoints = timeline?.checkpoints ?? [];
-  const farmLabel = activeReport
-    ? `${activeReport.region ?? "남원읍"} ${activeReport.cropType?.includes("감귤") ? "감귤밭" : (activeReport.cropType ?? "농지")}`
-    : "남원읍 감귤밭";
   const cropLine = activeReport
     ? [
         activeReport.region ?? "남원읍",
@@ -35,19 +34,30 @@ async function ScheduleContent() {
       {/* Top header on mobile / 2-column date cards on PC (Figma 88:804 & 152:1859) */}
       <div className="farmer-mobile-only">
         <h1 className="screen-title">다시 살펴볼 날짜</h1>
-        <p className="support-text">{farmLabel}의 관찰 날짜를 선택하세요.</p>
+        <p className="support-text">관찰할 피해 신고를 선택해 일정을 확인하세요.</p>
       </div>
 
+      {submitted.length > 0 && (
+        <nav aria-label="관찰할 피해 신고" className="flex flex-wrap gap-2">
+          {submitted.map((report, index) => (
+            <Link key={report.id} href={`/schedule?reportId=${report.id}`}
+              aria-current={report.id === activeReport?.id ? "page" : undefined}
+              className={`design-button ${report.id === activeReport?.id ? "primary" : ""}`}>
+              피해 {index + 1} · {report.cropType ?? report.region ?? "농지"}
+            </Link>
+          ))}
+        </nav>
+      )}
       {activeReport && checkpoints.length > 0 ? (
         <>
-          <ul className="grid gap-3 min-[900px]:grid-cols-2">
+          <ul className="grid gap-3">
             {checkpoints.map((cp) => {
               const isDue = cp.state === "DUE";
               const isRecorded = cp.state === "RECORDED";
               return (
                 <li key={cp.dayNumber}>
                   <Link
-                    href={`/schedule/${cp.dayNumber}`}
+                    href={`/schedule/${cp.dayNumber}?reportId=${activeReport.id}`}
                     className={`schedule-card ${isDue ? "border-[var(--accent)]! bg-[var(--surface)]!" : ""}`}
                   >
                     <FigmaIcon name="2d-calendar" size={40} />
@@ -92,11 +102,8 @@ async function ScheduleContent() {
               {day5 && (
                 <section className="farmer-page-card">
                   <Day5Guide checkpoint={day5} cropLine={cropLine} />
-                  <Link
-                    href={`/reports/${activeReport.id}/observations/new`}
-                    className="design-button primary mt-auto"
-                  >
-                    추가 피해 기록하기
+                  <Link href="/reports" className="design-button primary mt-auto">
+                    내 신고 보기
                   </Link>
                 </section>
               )}
@@ -133,7 +140,7 @@ async function ScheduleContent() {
   );
 }
 
-export default function Page() {
+export default function Page({ searchParams }: PageProps<"/schedule">) {
   return (
     <>
       <DesignHeader
@@ -145,7 +152,7 @@ export default function Page() {
       <div className="farmer-home-surface">
         <main className="farmer-width farmer-responsive-width farmer-main farmer-responsive-main">
           <Suspense fallback={<Skeleton />}>
-            <ScheduleContent />
+            <ScheduleContent searchParams={searchParams} />
           </Suspense>
         </main>
       </div>
