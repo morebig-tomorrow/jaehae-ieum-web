@@ -502,6 +502,26 @@ export async function confirmAllocation(id: number): Promise<{ allocation?: Allo
   }
 }
 
+/** 관리자 화면(공무원 PC): 미확정 배치안을 생성(필요 시)하고 즉시 승인 확정한다. */
+export async function approveAllocation(
+  existingId?: number,
+): Promise<{ allocation?: Allocation; error?: string }> {
+  try {
+    let targetId = existingId;
+    if (targetId == null) {
+      const proposed = await api.proposeAllocation(crypto.randomUUID());
+      targetId = proposed.id;
+      if (proposed.status === "CONFIRMED") {
+        return { allocation: proposed };
+      }
+    }
+    const confirmed = await api.confirmAllocation(targetId);
+    return { allocation: confirmed };
+  } catch (error) {
+    return { error: failure(error)?.error };
+  }
+}
+
 /** 농민 온보딩: 입력한 농가 정보를 쿠키에 저장하고 농민 홈(또는 요청 경로)으로 이동한다. */
 export async function saveFarmerProfile(_prev: FormState, formData: FormData): Promise<FormState> {
   const raw = text(formData, "profileJson");

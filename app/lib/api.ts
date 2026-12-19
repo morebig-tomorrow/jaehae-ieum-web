@@ -2,6 +2,7 @@ import "server-only";
 
 import type {
   Allocation,
+  FruitCountRecord,
   Supplement,
   Team,
   Analysis,
@@ -77,6 +78,7 @@ export const api = {
   reviewSupplement: (id: number, reviewStatus: Exclude<Supplement["reviewStatus"], "PENDING">) =>
     request<Supplement>(`/supplements/${id}`, json("PATCH", { reviewStatus })),
   inspectionPlan: (reportId: number) => request<InspectionPlan>(`/reports/${reportId}/inspection-plan`),
+  fruitCounts: (reportId: number) => request<FruitCountRecord[]>(`/reports/${reportId}/fruit-counts`),
   startInspection: (reportId: number) =>
     request<void>(`/reports/${reportId}/inspections/start`, json("POST")),
   countFruit: (reportId: number, body: Pick<FruitCount, "zoneNo" | "treeNo" | "damageItemNo" | "frontEvidenceId" | "backEvidenceId" | "groundEvidenceId">) =>

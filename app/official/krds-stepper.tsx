@@ -9,7 +9,21 @@ export function KrdsStepper({ activeStep }: { activeStep: 1 | 2 | 3 | 4 }) {
         return (
           <div key={label} className="inline-flex items-center gap-3">
             <span className={`krds-step ${done ? "done" : active ? "active" : ""}`}>
-              <span className="krds-step-dot">{done ? "✓" : n}</span>
+              <span className="krds-step-dot">
+                {done ? (
+                  <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                    <path
+                      d="M3.2 8.2L6.4 11.4L12.8 4.8"
+                      stroke="currentColor"
+                      strokeWidth="2.2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
+                ) : (
+                  n
+                )}
+              </span>
               {label}
             </span>
             {idx < steps.length - 1 && (
