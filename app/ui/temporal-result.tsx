@@ -66,7 +66,7 @@ export function TemporalResultView({ analysis, labels }: { analysis: Analysis; l
       )}
       {!result.area_changes && area && (
         <p className="text-sm">
-          피해 면적(농민 추정): {formatArea(area.before_m2)} → {formatArea(area.after_m2)}
+          피해 면적(신고자 추정): {formatArea(area.before_m2)} → {formatArea(area.after_m2)}
           <span className="ml-1 text-xs text-stone-500">공식 판정이 아닙니다</span>
         </p>
       )}

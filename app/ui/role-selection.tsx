@@ -6,15 +6,14 @@ import { FigmaIcon } from "./figma-icon";
 
 const roles = [
   {
-    name: "농민",
+    name: "신고자",
     icon: "2d-citrus",
     summary: "피해 신고 · 내 신고 확인",
     description: "사진으로 처음 신고하고 내 신고 처리 상태를 바로 확인해요.",
-    ctaLabel: "농민 화면 열기",
+    ctaLabel: "신고자 화면 열기",
     ctaClass: "design-button primary role-cta",
     chevron: "icon-chevron-white",
     href: "/farmer",
-    featured: true,
   },
   {
     name: "공무원",
@@ -25,7 +24,6 @@ const roles = [
     ctaClass: "design-button blue-outline role-cta",
     chevron: "icon-chevron-blue",
     href: "/official",
-    featured: false,
   },
   {
     name: "현장조사원",
@@ -36,7 +34,6 @@ const roles = [
     ctaClass: "design-button role-cta",
     chevron: "icon-chevron-dark",
     href: "/inspector",
-    featured: false,
   },
 ] as const;
 
@@ -110,12 +107,15 @@ export function RoleSelection() {
         </div>
       </section>
 
-      <main className="landing-width role-section">
+      <main
+        className="landing-width role-section"
+        style={{ justifyContent: "flex-start" }}
+      >
         <h2 className="role-heading desktop-view">내가 하는 업무를 선택하세요</h2>
 
         <div className="role-grid">
           {roles.map((role) => (
-            <div key={role.name} className={`role-card${role.featured ? " role-card-featured" : ""}`}>
+            <div key={role.name} className="role-card">
               {/* Desktop layout (Figma 94:88) */}
               <div className="role-card-head desktop-view">
                 <FigmaIcon name={role.icon} size={40} />
@@ -135,10 +135,7 @@ export function RoleSelection() {
                   <strong>{role.name}</strong>
                   <span>{role.summary}</span>
                 </span>
-                <FigmaIcon
-                  name={role.featured ? "icon-chevron-dark" : "icon-chevron-muted"}
-                  size={20}
-                />
+                <FigmaIcon name="icon-chevron-muted" size={20} />
               </Link>
             </div>
           ))}

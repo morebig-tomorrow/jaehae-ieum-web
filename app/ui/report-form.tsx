@@ -1,24 +1,32 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState, useRef, useState } from "react";
+import { useActionState, useCallback, useRef, useState } from "react";
 
 import { CameraGuideView, type SelectedPhoto } from "../camera-guide/camera-guide-view";
 import { createReport } from "../actions";
 import { getDisasterFormConfig, getReportingPeriodStatus } from "../lib/disaster-forms";
 import type { FarmerProfile } from "../lib/farmer-profile";
 import { PHOTO_CHECK_GUIDE, type GuidedPhotoSubject } from "../lib/photo-check";
-import { formatArea, formatShortDate, toPyeong } from "../lib/format";
+import { formatShortDate } from "../lib/format";
+import { maskAccount } from "../lib/banks";
 import { REGION_OPTIONS } from "../lib/labels";
 import type { Disaster, FarmlandDirectory } from "../lib/types";
-import { CheckMarkSvg } from "./agency-emblem";
 import { FormAiProgress } from "./ai-progress-overlay";
 import { FarmlandPicker } from "./farmland-picker";
 import { FigmaIcon } from "./figma-icon";
 import { Field, Notice, inputClass } from "./parts";
-import { VoiceDescriptionField } from "./voice-description-field";
+import { PhotoTipsSheet } from "./photo-tips-sheet";
+import {
+  DamageDetailsFields,
+  DamageDetailsHiddenInputs,
+  EMPTY_DAMAGE_DETAILS,
+  hasDamageDetails,
+  type DamageDetailsValue,
+} from "./damage-details-fields";
 
 export type WizardStep = "applicant" | "farmland" | "details" | "photos";
+
 
 const STEP_META: Record<WizardStep, { index: number; label: string; prev: WizardStep | null }> = {
   applicant: { index: 1, label: "신청자 확인", prev: null },
@@ -33,6 +41,7 @@ export function ReportForm({
   profile,
   idempotencyKey,
   defaultDisasterId,
+  backHref = "/farmer",
   initialStep = "applicant",
   initialParcelId,
   initialFarmlandMode,
@@ -43,6 +52,8 @@ export function ReportForm({
   profile: FarmerProfile;
   idempotencyKey: string;
   defaultDisasterId: number;
+  /** 첫 단계의 뒤로 가기. 재해를 고르고 들어왔으면 재해 선택 화면으로 돌아간다 */
+  backHref?: string;
   initialStep?: WizardStep;
   initialParcelId?: string;
   initialFarmlandMode?: "registered" | "manual";
@@ -67,7 +78,9 @@ export function ReportForm({
   const [proxyName, setProxyName] = useState("");
   const [proxyPhone, setProxyPhone] = useState("");
   const [proxyRelation, setProxyRelation] = useState("");
-  const [disasterId, setDisasterId] = useState(defaultDisasterId);
+  const [proxyRelationCustom, setProxyRelationCustom] = useState(false);
+  // 재해는 신고서 앞의 재해 선택 화면에서 고른다. 신고서 안에서는 바꾸지 않는다.
+  const disasterId = defaultDisasterId;
 
   // Step 2: 농지 선택
   const [farmlandMode, setFarmlandMode] = useState<"registered" | "manual">(
@@ -80,13 +93,18 @@ export function ReportForm({
   const [manualAreaM2, setManualAreaM2] = useState("");
 
   // Step 3: 피해 증상 · 추정 면적 (선택)
-  const [selectedSymptoms, setSelectedSymptoms] = useState<string[]>([]);
-  const [estimatedAreaM2, setEstimatedAreaM2] = useState("");
-  const [description, setDescription] = useState("");
+  // 직접 입력 면적은 농민이 평으로 말하는 경우가 많아 평을 기본으로 둔다. 저장은 항상 ㎡
+  const [details, setDetails] = useState<DamageDetailsValue>(EMPTY_DAMAGE_DETAILS);
 
   // Step 4: 촬영 대상별 사진
   const photos = useRef(new Map<GuidedPhotoSubject, SelectedPhoto>());
   const [photoCount, setPhotoCount] = useState(0);
+  // 사진은 한 화면에 한 장씩 받는다. 모든 칸은 그대로 두고 지금 칸만 보여 준다
+  const [photoIndex, setPhotoIndex] = useState(0);
+  const [tipsOpen, setTipsOpen] = useState(false);
+  const closeTips = useCallback(() => setTipsOpen(false), []);
+  const [takenSubjects, setTakenSubjects] = useState<Set<string>>(new Set());
+
   const [state, formAction, pending] = useActionState(
     async (prev: Awaited<ReturnType<typeof createReport>>, form: FormData) => {
       Array.from(photos.current.values()).forEach(({ file, subject, revision }, index) => {
@@ -115,13 +133,17 @@ export function ReportForm({
         : null;
 
   const proxyReady =
-    reporterRelation === "SELF" || Boolean(proxyName.trim() && proxyPhone.trim());
+    reporterRelation === "SELF" ||
+    Boolean(proxyName.trim() && proxyPhone.replace(/\D/g, "").length >= 10);
   const manualReady = Boolean(manualLocation.trim() && manualCropType.trim());
   const canProceedFromFarmland =
     farmlandMode === "registered" ? Boolean(selectedParcel) : manualReady;
 
   const currentMeta = STEP_META[step];
-  const progressPct = currentMeta.index * 25;
+  const progressPct =
+    step === "photos" && subjects.length > 0
+      ? 75 + Math.round((25 * (photoIndex + 1)) / subjects.length)
+      : currentMeta.index * 25;
 
   const selectedSummaryTitle =
     farmlandMode === "registered" && selectedParcel
@@ -131,35 +153,6 @@ export function ReportForm({
     farmlandMode === "registered" && selectedParcel
       ? selectedParcel.cropType
       : manualCropType.trim() || "작물";
-  const selectedSummaryDetail =
-    farmlandMode === "registered" && selectedParcel
-      ? `${selectedParcel.cropType} · ${formatArea(selectedParcel.cultivationAreaM2)}${
-          toPyeong(selectedParcel.cultivationAreaM2) != null
-            ? ` (약 ${toPyeong(selectedParcel.cultivationAreaM2)!.toLocaleString("ko-KR")}평)`
-            : ""
-        }`
-      : [
-          manualRegion.trim() || null,
-          manualCropType.trim() || null,
-          manualAreaM2.trim() ? formatArea(Number(manualAreaM2)) : null,
-        ]
-          .filter(Boolean)
-          .join(" · ");
-
-  const cameraGuideReturnTo = selectedParcelId
-    ? `/reports/new?disasterId=${disaster.id}&step=photos&parcelId=${encodeURIComponent(selectedParcelId)}#guided-photos`
-    : `/reports/new?disasterId=${disaster.id}&step=photos#guided-photos`;
-
-  function toggleSymptom(symptom: string) {
-    setSelectedSymptoms((prev) =>
-      prev.includes(symptom) ? prev.filter((item) => item !== symptom) : [...prev, symptom],
-    );
-  }
-
-  function applyRatioPreset(ratio: number) {
-    if (!cultivationM2 || cultivationM2 <= 0) return;
-    setEstimatedAreaM2(String(Math.round((cultivationM2 * ratio) / 10) * 10));
-  }
 
   return (
     <form action={formAction} className="flex min-h-dvh flex-col bg-white">
@@ -178,25 +171,21 @@ export function ReportForm({
           <input type="hidden" name="cultivationAreaM2" value={manualAreaM2} />
         </>
       )}
-      {estimatedAreaM2.trim() !== "" && (
-        <input type="hidden" name="initialDamageAreaM2" value={estimatedAreaM2.trim()} />
-      )}
-      {description.trim() !== "" && (
-        <input type="hidden" name="description" value={description.trim()} />
-      )}
-      {selectedSymptoms.map((symptom) => (
-        <input key={symptom} type="hidden" name="symptoms" value={symptom} />
-      ))}
+      <DamageDetailsHiddenInputs value={details} />
 
       {/* 네이티브 모바일 앱 단일 상단 바 + 풀폭 3px 진행률 바 */}
       <div className="mobile-app-bar">
-        <div className="mobile-app-bar-inner">
-          <div className="flex items-center gap-2">
+        <div className="mobile-app-bar-inner relative">
+          <div className="flex w-9 items-center">
             {currentMeta.prev ? (
               <button
                 type="button"
                 disabled={pending}
-                onClick={() => setStep(currentMeta.prev!)}
+                onClick={() =>
+                  step === "photos" && photoIndex > 0
+                    ? setPhotoIndex(photoIndex - 1)
+                    : setStep(currentMeta.prev!)
+                }
                 aria-label="이전 단계"
                 className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-full text-[var(--foreground)] transition hover:bg-[var(--fill)]"
               >
@@ -204,20 +193,21 @@ export function ReportForm({
               </button>
             ) : (
               <Link
-                href="/farmer"
-                aria-label="농민 홈으로"
+                href={backHref}
+                aria-label={backHref === "/farmer" ? "신고자 홈으로" : "재해 다시 고르기"}
                 className="flex h-9 w-9 items-center justify-center rounded-full text-[var(--foreground)] transition hover:bg-[var(--fill)]"
               >
                 <FigmaIcon name="icon-arrow-left" size={22} />
               </Link>
             )}
-            <span className="text-[15.5px] font-bold text-[var(--foreground)]">
-              {currentMeta.label}
-            </span>
           </div>
-          <span className="text-[13px] font-bold text-[var(--accent)]">
-            {currentMeta.index} / 4
+          <span className="pointer-events-none absolute inset-x-0 text-center text-[16px] font-bold text-[var(--foreground)]">
+            {currentMeta.label}
           </span>
+          <span className="sr-only">
+            {currentMeta.index}단계 / 4단계
+          </span>
+          <div className="w-9" aria-hidden="true" />
         </div>
         <div
           className="h-[3px] w-full overflow-hidden bg-[#f1f3f5]"
@@ -255,31 +245,10 @@ export function ReportForm({
               시작할까요?
             </h1>
             <p className="support-text mt-1.5">
-              등록해 두신 농가 정보를 불러왔어요. 맞는지 확인만 하시면 돼요.
+              등록된 정보로 신고서를 채워 드려요. 누가 신고하는지만 골라 주세요.
             </p>
           </div>
 
-          {disasters.length > 1 && (
-            <Field label="신고할 재해 사건">
-              <select
-                className={inputClass}
-                value={disaster.id}
-                disabled={pending}
-                onChange={(event) => {
-                  photos.current.clear();
-                  setPhotoCount(0);
-                  setSelectedSymptoms([]);
-                  setDisasterId(Number(event.target.value));
-                }}
-              >
-                {disasters.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.name}
-                  </option>
-                ))}
-              </select>
-            </Field>
-          )}
 
           {!period.isOpen && (
             <Notice>
@@ -288,119 +257,158 @@ export function ReportForm({
             </Notice>
           )}
 
-          {/* 토스식 1탭 선택 카드: 본인 / 대리 신고 */}
-          <div className="space-y-2.5">
-            <p className="text-[14px] font-bold text-[var(--foreground)]">누가 신고하나요?</p>
-            <div className="grid gap-2.5">
-              <button
-                type="button"
-                aria-pressed={reporterRelation === "SELF"}
-                onClick={() => setReporterRelation("SELF")}
-                className={`flex cursor-pointer items-center justify-between gap-3 rounded-2xl border p-4 text-left transition ${
-                  reporterRelation === "SELF"
-                    ? "border-[var(--accent)] bg-[var(--peach-bg)]"
-                    : "border-[var(--line)] bg-[var(--fill)] hover:bg-[var(--fill-soft)]"
-                }`}
-              >
-                <div>
-                  <strong className="block text-[15.5px] font-bold text-[var(--foreground)]">
-                    본인이 직접 신고해요
-                  </strong>
-                  <span className="mt-0.5 block text-[12.5px] text-[var(--muted)]">
-                    {profile.name} · 세대주 · {profile.phone}
+          {/* 본인 / 대리 신고: 라디오 카드 */}
+          <div className="space-y-2.5" role="radiogroup" aria-label="누가 신고하나요?">
+            <p className="text-[15px] font-bold text-[var(--foreground)]">누가 신고하나요?</p>
+            {(
+              [
+                {
+                  value: "SELF",
+                  title: "본인이 신고해요",
+                  sub: `${profile.name} · ${profile.phone}`,
+                },
+                {
+                  value: "PROXY",
+                  title: "다른 사람이 대신 신고해요",
+                  sub: "가족, 이장·통장, 이웃이 대신 작성할 때",
+                },
+              ] as const
+            ).map((option) => {
+              const active = reporterRelation === option.value;
+              return (
+                <button
+                  key={option.value}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  onClick={() => setReporterRelation(option.value)}
+                  className={`flex w-full cursor-pointer items-center gap-3.5 rounded-2xl border p-4 text-left transition ${
+                    active
+                      ? "border-[var(--accent)] bg-[var(--peach-bg)] shadow-[0_0_0_1px_var(--accent)]"
+                      : "border-[var(--line)] bg-white hover:bg-[var(--fill)]"
+                  }`}
+                >
+                  <span
+                    aria-hidden="true"
+                    className={`flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full border-2 ${
+                      active ? "border-[var(--accent)]" : "border-[#c9cfd6]"
+                    }`}
+                  >
+                    {active && <span className="h-2.5 w-2.5 rounded-full bg-[var(--accent)]" />}
                   </span>
-                </div>
-                {reporterRelation === "SELF" && (
-                  <FigmaIcon name="icon-check-green" size={20} />
-                )}
-              </button>
-
-              <button
-                type="button"
-                aria-pressed={reporterRelation === "PROXY"}
-                onClick={() => setReporterRelation("PROXY")}
-                className={`flex cursor-pointer items-center justify-between gap-3 rounded-2xl border p-4 text-left transition ${
-                  reporterRelation === "PROXY"
-                    ? "border-[var(--accent)] bg-[var(--peach-bg)]"
-                    : "border-[var(--line)] bg-[var(--fill)] hover:bg-[var(--fill-soft)]"
-                }`}
-              >
-                <div>
-                  <strong className="block text-[15.5px] font-bold text-[var(--foreground)]">
-                    대리로 신고해요
-                  </strong>
-                  <span className="mt-0.5 block text-[12.5px] text-[var(--muted)]">
-                    가족 · 이/통장 · 이웃이 대신 작성
+                  <span className="min-w-0">
+                    <strong className="block text-[16px] font-bold text-[var(--foreground)]">
+                      {option.title}
+                    </strong>
+                    <span className="mt-0.5 block text-[13px] text-[var(--muted)]">{option.sub}</span>
                   </span>
-                </div>
-                {reporterRelation === "PROXY" && (
-                  <FigmaIcon name="icon-check-green" size={20} />
-                )}
-              </button>
-            </div>
+                </button>
+              );
+            })}
 
             {reporterRelation === "PROXY" && (
-              <div className="space-y-2.5 rounded-2xl border border-[#ffd8bf] bg-[#fff8f3] p-4">
-                <p className="text-[12.5px] font-semibold text-[#9a3412]">
-                  대리 신고 시 신고자 성명 · 연락처 · 소유자와의 관계를 입력해 주세요.
-                </p>
-                <div className="grid gap-2.5">
+              <div className="space-y-6 pt-3">
+                <ProxyField label="대신 신고하는 분 이름">
                   <input
                     type="text"
                     value={proxyName}
                     onChange={(e) => setProxyName(e.target.value)}
-                    placeholder="신고자 성명*"
-                    className={inputClass}
+                    placeholder="이름"
+                    autoComplete="name"
+                    autoFocus
+                    className={proxyInputClass}
                   />
+                </ProxyField>
+                <ProxyField label="연락처" hint="신고 진행 상황을 이 번호로 알려 드려요">
                   <input
                     type="tel"
+                    inputMode="numeric"
                     value={proxyPhone}
-                    onChange={(e) => setProxyPhone(e.target.value)}
-                    placeholder="연락처*"
-                    className={inputClass}
+                    onChange={(e) => setProxyPhone(formatPhone(e.target.value))}
+                    placeholder="010-0000-0000"
+                    autoComplete="tel"
+                    className={proxyInputClass}
                   />
-                  <input
-                    type="text"
-                    value={proxyRelation}
-                    onChange={(e) => setProxyRelation(e.target.value)}
-                    placeholder="관계 (예: 자녀)"
-                    className={inputClass}
-                  />
+                </ProxyField>
+                <div>
+                  <p className="text-[13px] font-semibold text-[var(--muted)]">
+                    {profile.name}님과의 관계 <span className="font-normal text-[var(--subtle)]">(선택)</span>
+                  </p>
+                  <div className="mt-2.5 flex flex-wrap gap-2">
+                    {PROXY_RELATIONS.map((relation) => {
+                      const active =
+                        relation === "직접 입력"
+                          ? proxyRelationCustom
+                          : !proxyRelationCustom && proxyRelation === relation;
+                      return (
+                        <button
+                          key={relation}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => {
+                            if (relation === "직접 입력") {
+                              setProxyRelationCustom(true);
+                              setProxyRelation("");
+                            } else {
+                              setProxyRelationCustom(false);
+                              setProxyRelation(active ? "" : relation);
+                            }
+                          }}
+                          className={`cursor-pointer rounded-full px-4 py-2.5 text-[15px] font-semibold transition ${
+                            active
+                              ? "bg-[var(--foreground)] text-white"
+                              : "bg-[var(--fill)] text-[var(--foreground-2)] hover:bg-[var(--fill-soft)]"
+                          }`}
+                        >
+                          {relation}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {proxyRelationCustom && (
+                    <input
+                      type="text"
+                      value={proxyRelation}
+                      onChange={(e) => setProxyRelation(e.target.value)}
+                      placeholder="예: 조카"
+                      autoFocus
+                      className={`${proxyInputClass} mt-3`}
+                    />
+                  )}
                 </div>
               </div>
             )}
           </div>
 
-          {/* 자동 확인된 농가 기본정보 요약 */}
-          <div className="rounded-2xl border border-[var(--line)] bg-[var(--fill)] p-4">
+          {/* 신고서에 자동으로 들어갈 정보. 계좌번호는 가려서 보여 준다 */}
+          <section aria-label="신고서에 들어갈 정보" className="rounded-2xl border border-[var(--line)] p-4">
             <div className="flex items-center justify-between gap-2">
-              <strong className="text-[13.5px] font-bold text-[var(--foreground)]">
-                자동 불러온 농가 기본정보
-              </strong>
-              <span className="rounded-full bg-[#edfaf6] px-2.5 py-0.5 text-[11px] font-bold text-[#075445]">
-                실명·통장 확인 완료
+              <h2 className="text-[14px] font-bold text-[var(--foreground)]">신고서에 들어갈 정보</h2>
+              <span className="inline-flex items-center gap-1 text-[12px] font-bold text-[#1b7a3e]">
+                <FigmaIcon name="icon-check-green" size={14} />
+                본인 확인 완료
               </span>
             </div>
-            <dl className="mt-3 space-y-2 text-[13px]">
-              <div className="flex items-baseline justify-between gap-3">
-                <dt className="text-[var(--muted)]">피해자 · 경영체</dt>
-                <dd className="font-semibold text-[var(--foreground)]">
-                  {profile.name} ·{" "}
-                  {profile.registryLinked ? "농업경영체 등록(일치)" : "직접 등록 농가"}
+            <dl className="mt-3 divide-y divide-[var(--line)] text-[14px]">
+              <div className="flex items-baseline justify-between gap-3 py-2.5">
+                <dt className="shrink-0 text-[var(--muted)]">피해 농가</dt>
+                <dd className="text-right font-semibold text-[var(--foreground)]">
+                  {profile.name}
+                  {profile.registryLinked ? " · 농업경영체 등록" : ""}
                 </dd>
               </div>
-              <div className="flex items-baseline justify-between gap-3">
-                <dt className="text-[var(--muted)]">지급통장</dt>
-                <dd className="font-semibold text-[var(--foreground)]">
-                  {profile.bankName} {profile.accountNumber}
+              <div className="flex items-baseline justify-between gap-3 py-2.5">
+                <dt className="shrink-0 text-[var(--muted)]">지원금 받을 계좌</dt>
+                <dd className="text-right font-semibold text-[var(--foreground)]">
+                  {profile.bankName} {maskAccount(profile.accountNumber)}
                 </dd>
               </div>
-              <div className="flex items-baseline justify-between gap-3">
-                <dt className="text-[var(--muted)]">개인정보 동의</dt>
-                <dd className="font-semibold text-[#075445]">필수 동의 완료 (30년 보관)</dd>
+              <div className="flex items-baseline justify-between gap-3 pt-2.5">
+                <dt className="shrink-0 text-[var(--muted)]">개인정보 동의</dt>
+                <dd className="text-right font-semibold text-[var(--foreground)]">동의 완료</dd>
               </div>
             </dl>
-          </div>
+          </section>
 
           <div className="mobile-app-cta">
             <button
@@ -409,7 +417,7 @@ export function ReportForm({
               onClick={() => setStep("farmland")}
               className="design-button primary"
             >
-              {proxyReady ? "맞아요, 다음으로" : "대리 신고자 성명과 연락처를 입력해 주세요"}
+              {proxyReady ? "다음" : "대신 신고하는 분의 이름과 연락처를 적어 주세요"}
             </button>
           </div>
         </div>
@@ -419,13 +427,13 @@ export function ReportForm({
       {step === "farmland" && (
         <div key="step-farmland" className="toss-step-panel space-y-4">
           <div>
-            <h1 className="screen-title">어느 밭에 피해가 생겼나요?</h1>
+            <h1 className="screen-title">어디에 피해가 생겼나요?</h1>
             <p className="support-text mt-1">
-              피해가 발생한 내 밭을 선택하면 주소·작물·면적이 자동으로 채워져요.
+              등록된 농지·시설을 고르면 주소와 면적이 자동으로 채워져요.
             </p>
           </div>
 
-          <div className="space-y-3 rounded-2xl border border-[var(--line)] bg-white p-4">
+          <div className="space-y-3">
             {farmlandMode === "registered" ? (
               <>
                 <FarmlandPicker
@@ -436,17 +444,21 @@ export function ReportForm({
                 />
                 <button
                   type="button"
-                  onClick={() => setFarmlandMode("manual")}
-                  className="design-button full text-[14px]"
+                  onClick={() => {
+                    setSelectedParcelId(undefined);
+                    setFarmlandMode("manual");
+                  }}
+                  className="flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-2xl border border-dashed border-[var(--line-strong)] px-4 py-3.5 text-[14.5px] font-bold text-[var(--foreground-2)] transition hover:bg-[var(--fill)]"
                 >
-                  목록에 없는 밭 직접 입력하기
+                  <span aria-hidden="true" className="text-[18px] leading-none">+</span>
+                  목록에 없는 곳 직접 입력하기
                 </button>
               </>
             ) : (
-              <div className="space-y-3">
+              <div className="space-y-3.5 rounded-2xl border border-[var(--line)] p-4">
                 <div className="flex items-center justify-between gap-2">
                   <h2 className="text-[15px] font-bold text-[var(--foreground)]">
-                    농지 정보 직접 입력
+                    직접 입력
                   </h2>
                   {parcels.length > 0 && (
                     <button
@@ -454,11 +466,11 @@ export function ReportForm({
                       onClick={() => setFarmlandMode("registered")}
                       className="cursor-pointer text-[12.5px] font-bold text-[var(--accent)] hover:underline"
                     >
-                      등록된 내 밭에서 고르기
+                      등록된 곳에서 고르기
                     </button>
                   )}
                 </div>
-                <Field label="농지 주소 (지번 기준)*">
+                <Field label="주소 (지번) *">
                   <input
                     type="text"
                     value={manualLocation}
@@ -483,7 +495,7 @@ export function ReportForm({
                       ))}
                     </datalist>
                   </Field>
-                  <Field label="작물명*">
+                  <Field label="작물·품목 *">
                     <input
                       type="text"
                       value={manualCropType}
@@ -493,7 +505,7 @@ export function ReportForm({
                     />
                   </Field>
                 </div>
-                <Field label="전체 경작 면적 (㎡, 선택)">
+                <Field label="전체 면적 (㎡, 선택)">
                   <input
                     type="number"
                     min={0}
@@ -517,8 +529,10 @@ export function ReportForm({
               className="design-button primary"
             >
               {canProceedFromFarmland
-                ? `${selectedSummaryTitle} 선택하고 다음으로`
-                : "피해가 난 내 밭을 먼저 선택해 주세요"}
+                ? "다음"
+                : farmlandMode === "manual"
+                  ? "주소와 작물·품목을 적어 주세요"
+                  : "피해가 생긴 곳을 골라 주세요"}
             </button>
           </div>
         </div>
@@ -526,122 +540,21 @@ export function ReportForm({
 
       {/* ==================== STEP 3: 피해 증상 · 추정 면적 (선택) ==================== */}
       {step === "details" && (
-        <div key="step-details" className="toss-step-panel space-y-5">
+        <div key="step-details" className="toss-step-panel space-y-8">
           <div>
-            <div className="mb-2 inline-flex items-center gap-1.5 rounded-full bg-[var(--peach-soft)] px-3 py-1 text-[12px] font-bold text-[var(--active)]">
-              <span>{selectedSummaryTitle}</span>
-              <span>·</span>
-              <span>{selectedCropLabel}</span>
-            </div>
-            <h1 className="screen-title">어떤 피해가 보이나요?</h1>
-            <p className="support-text mt-1">
-              정확히 몰라도 괜찮아요. 대략 고르거나 바로 사진을 올려도 AI가 함께 정리해 드려요.
+            <p className="text-[14px] font-semibold text-[var(--muted)]">
+              {selectedSummaryTitle} · {selectedCropLabel}
             </p>
+            <h1 className="screen-title mt-1">어떤 피해를 입었나요?</h1>
+            <p className="support-text mt-1">아는 만큼만 골라 주세요. 모두 건너뛰어도 돼요.</p>
           </div>
 
-          {/* 1탭 피해 증상 선택 칩 */}
-          <div className="space-y-2.5">
-            <div className="flex items-baseline justify-between gap-2">
-              <strong className="text-[14.5px] font-bold text-[var(--foreground)]">
-                눈에 보이는 피해 증상
-              </strong>
-              <span className="text-[12px] text-[var(--muted)]">여러 개 선택 · 선택 사항</span>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              {guide.symptoms.map((symptom) => {
-                const active = selectedSymptoms.includes(symptom);
-                return (
-                  <button
-                    key={symptom}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => toggleSymptom(symptom)}
-                    className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-4 py-2.5 text-[14px] font-semibold transition ${
-                      active
-                        ? "border-[var(--accent)] bg-[var(--peach-soft)] text-[var(--active)]"
-                        : "border-[var(--line-strong)] bg-white text-[var(--foreground-2)] hover:bg-[var(--fill)]"
-                    }`}
-                  >
-                    {active && <CheckMarkSvg size={14} />}
-                    <span>{symptom}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* 대략적인 피해 면적 (빠른 비율 1탭 + 직접 입력) */}
-          <div className="space-y-2.5">
-            <div className="flex items-baseline justify-between gap-2">
-              <strong className="text-[14.5px] font-bold text-[var(--foreground)]">
-                대략 얼마나 상했나요?
-              </strong>
-              <span className="text-[12px] text-[var(--muted)]">농민 추정 · 모르면 비워두기</span>
-            </div>
-
-            {cultivationM2 != null && cultivationM2 > 0 && (
-              <div className="grid grid-cols-3 gap-2">
-                {[
-                  { label: "약 30%", ratio: 0.3 },
-                  { label: "약 50%", ratio: 0.5 },
-                  { label: "약 70%", ratio: 0.7 },
-                ].map((preset) => {
-                  const presetVal = String(Math.round((cultivationM2 * preset.ratio) / 10) * 10);
-                  const active = estimatedAreaM2 === presetVal;
-                  return (
-                    <button
-                      key={preset.label}
-                      type="button"
-                      onClick={() => applyRatioPreset(preset.ratio)}
-                      className={`cursor-pointer rounded-xl border px-3 py-2.5 text-center transition ${
-                        active
-                          ? "border-[var(--accent)] bg-[var(--peach-soft)] text-[var(--active)]"
-                          : "border-[var(--line)] bg-[var(--fill)] text-[var(--foreground-2)] hover:bg-[var(--fill-soft)]"
-                      }`}
-                    >
-                      <strong className="block text-[14px] font-bold">{preset.label}</strong>
-                      <span className="text-[11.5px] text-[var(--muted)]">
-                        약 {Number(presetVal).toLocaleString("ko-KR")}㎡
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-
-            <div className="relative flex items-center">
-              <input
-                type="number"
-                min={0}
-                step="any"
-                inputMode="decimal"
-                value={estimatedAreaM2}
-                onChange={(e) => setEstimatedAreaM2(e.target.value)}
-                placeholder="예: 1000 (모르면 비워 두세요)"
-                className={`${inputClass} pr-12`}
-              />
-              <span className="pointer-events-none absolute right-4 text-[14px] font-semibold text-[var(--muted)]">
-                ㎡
-              </span>
-            </div>
-            <p className="text-[12px] text-[var(--subtle)]">
-              농민 추정값으로 따로 기록되며, 정확한 피해 면적은 현장조사에서 확인해요.
-            </p>
-          </div>
-
-          {/* 한 줄 설명 (음성 입력 + 증상 자동 선택 연동) */}
-          <VoiceDescriptionField
-            label="피해 상황 설명"
-            hint="선택 · 말로 입력하면 증상도 함께 골라드려요"
-            rows={2}
-            value={description}
-            onValueChange={setDescription}
-            includeName={false}
-            placeholder={guide.voicePlaceholder}
-            allowedSymptoms={guide.symptoms}
-            onAutoSymptoms={(matched) =>
-              setSelectedSymptoms((prev) => Array.from(new Set([...prev, ...matched])))
-            }
+          <DamageDetailsFields
+            value={details}
+            onChange={setDetails}
+            symptomOptions={guide.symptoms}
+            voicePlaceholder={guide.voicePlaceholder}
+            cultivationM2={cultivationM2}
           />
 
           <div className="mobile-app-cta">
@@ -650,19 +563,8 @@ export function ReportForm({
               onClick={() => setStep("photos")}
               className="design-button primary"
             >
-              피해 사진 올리기로 넘어가기
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setSelectedSymptoms([]);
-                setEstimatedAreaM2("");
-                setDescription("");
-                setStep("photos");
-              }}
-              className="design-button ghost"
-            >
-              모르겠어요, 사진부터 올릴게요
+              {hasDamageDetails(details) ? "다음"
+                : "건너뛰고 사진 올리기"}
             </button>
           </div>
         </div>
@@ -670,100 +572,168 @@ export function ReportForm({
 
       {/* ==================== STEP 4: 사진 첨부 ==================== */}
       <div className={step === "photos" ? "toss-step-panel space-y-4" : "hidden"}>
-        <div>
-          <h1 className="screen-title">사유재산 피해신고 · 사진 올리기</h1>
-          <p className="support-text mt-1">
-            등록된 농가 정보와 AI 사진 분석으로 초안을 만들어요. 제출 전에 내용을 확인할 수 있어요.
-          </p>
+        {/* 어디 신고인지: 누르면 농지 선택으로 돌아간다 */}
+        <div className="flex items-center gap-2 text-[14px]">
+          <span className="min-w-0 truncate font-semibold text-[var(--muted)]">
+            {selectedParcel || manualLocation.trim()
+              ? [selectedSummaryTitle, selectedCropLabel].filter(Boolean).join(" · ")
+              : "피해 장소 미선택"}
+          </span>
+          <button
+            type="button"
+            onClick={() => setStep("farmland")}
+            disabled={pending}
+            className="shrink-0 cursor-pointer font-semibold text-[var(--foreground-2)] underline underline-offset-2"
+          >
+            변경
+          </button>
         </div>
 
-        {/* 1~3단계 입력 요약 배너 */}
-        <details className="rounded-xl bg-[#f4f6f8] p-3">
-          <summary className="cursor-pointer text-sm font-bold">기본정보 자동 입력</summary>
-          <div className="mt-3 flex flex-wrap items-start justify-between gap-2">
-            <div className="min-w-0 space-y-0.5">
-              <span className="block text-[11.5px] font-bold text-[var(--accent)]">
-                입력한 신고 정보 · {disaster.name}
-              </span>
-              <strong className="block text-[14.5px] font-bold text-[var(--foreground)]">
-                {selectedParcel || manualLocation.trim()
-                  ? [selectedSummaryTitle, selectedCropLabel].filter(Boolean).join(" · ")
-                  : "농지 미선택 (초안에서 보완 가능)"}
-              </strong>
-              <p className="text-[12.5px] text-[var(--muted)]">
-                {[
-                  selectedSummaryDetail,
-                  selectedSymptoms.length > 0 ? `증상: ${selectedSymptoms.join(", ")}` : null,
-                  estimatedAreaM2.trim()
-                    ? `추정 피해 ${Number(estimatedAreaM2).toLocaleString("ko-KR")}㎡`
-                    : null,
-                ]
-                  .filter(Boolean)
-                  .join(" · ") || "세부 증상은 사진 분석 후 초안에서 확인할 수 있어요."}
-              </p>
+        <div>
+          <div className="flex items-center gap-3">
+            <div className="flex flex-1 gap-1" role="tablist" aria-label="사진 순서">
+              {subjects.map((subject, index) => (
+                <button
+                  key={subject}
+                  type="button"
+                  role="tab"
+                  aria-selected={index === photoIndex}
+                  aria-label={`${index + 1}번째 사진${
+                    takenSubjects.has(subject) ? ", 올림" : ""
+                  }`}
+                  onClick={() => {
+                    if (index === photoIndex) return;
+                    setPhotoIndex(index);
+                    window.scrollTo({ top: 0, behavior: "smooth" });
+                  }}
+                  className="group flex flex-1 cursor-pointer items-center py-2"
+                >
+                  <span
+                    className={`w-full rounded-full transition-all ${
+                      index === photoIndex ? "h-1.5" : "h-1 group-hover:h-1.5"
+                    } ${
+                      takenSubjects.has(subject)
+                        ? "bg-[var(--accent)]"
+                        : index === photoIndex
+                          ? "bg-[var(--foreground)]"
+                          : "bg-[#e5e8eb]"
+                    } ${index === photoIndex || !takenSubjects.has(subject) ? "" : "opacity-50"}`}
+                  />
+                </button>
+              ))}
             </div>
-            <div className="flex shrink-0 flex-wrap gap-1.5">
-              <button type="button" onClick={() => setStep("applicant")} disabled={pending} className="design-button">
-                재해 사건·신고인 확인
-              </button>
-              <button
-                type="button"
-                onClick={() => setStep("farmland")}
-                disabled={pending}
-                className="cursor-pointer rounded-lg border border-[var(--line-strong)] bg-white px-2.5 py-1 text-[12px] font-bold text-[var(--foreground-2)] transition hover:bg-[var(--fill-soft)]"
-              >
-                농지 변경
-              </button>
-              <button
-                type="button"
-                onClick={() => setStep("details")}
-                disabled={pending}
-                className="cursor-pointer rounded-lg border border-[var(--line-strong)] bg-white px-2.5 py-1 text-[12px] font-bold text-[var(--foreground-2)] transition hover:bg-[var(--fill-soft)]"
-              >
-                증상 수정
-              </button>
-            </div>
+            <span className="shrink-0 text-[13px] font-bold text-[var(--muted)]">
+              {Math.min(photoIndex + 1, subjects.length)} / {subjects.length}장
+            </span>
           </div>
-        </details>
+          <h1 className="screen-title mt-4">{PHOTO_PAGE_TITLE[subjects[photoIndex]] ?? "피해 사진을 올려 주세요"}</h1>
+          <p className="support-text mt-1">{PHOTO_CHECK_GUIDE[subjects[photoIndex]]}</p>
+        </div>
         {!period.isOpen && <Notice>신고 기한({formatShortDate(disaster.reportingDeadline)})이 지났어요. 제출하면 기한 후 자료로 표시돼요.</Notice>}
         <section id="guided-photos" className="grid gap-3.5" aria-label="촬영 대상별 사진">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="section-heading">촬영 대상별 사진</h2>
-            <Link href={`/camera-guide?returnTo=${encodeURIComponent(cameraGuideReturnTo)}`}
-              className="rounded-xl bg-[#eef4ff] px-3 py-1.5 text-[13px] font-bold text-[#16468b]">AI 촬영 가이드</Link>
-          </div>
-          <p className="flex flex-wrap items-center gap-2 text-[13px] font-bold text-[#a34406]">
-            <span aria-live="polite">{photoCount} / {subjects.length}장 첨부</span>
-          </p>
-          <p className="text-[14px] text-[#4d5661]">안전한 위치에서 사진을 한 장 이상 선택해 주세요.</p>
           <div key={disaster.id} className="grid gap-3">
-            {subjects.map((subject) => (
+            {subjects.map((subject, index) => (
+              <div key={subject} className={index === photoIndex ? "" : "hidden"}>
               <CameraGuideView
-                key={subject}
+                hideHeading
                 subject={subject}
                 disabled={pending}
                 onPhoto={(photo) => {
                   if (photo) photos.current.set(subject, photo);
                   else photos.current.delete(subject);
                   setPhotoCount(photos.current.size);
+                  setTakenSubjects(new Set(photos.current.keys()));
                 }}
               />
+              </div>
             ))}
           </div>
+          <button
+            type="button"
+            onClick={() => setTipsOpen(true)}
+            className="mx-auto inline-flex cursor-pointer items-center gap-1.5 py-2 text-[14.5px] font-semibold text-[var(--foreground-2)]"
+          >
+            <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <circle cx="12" cy="12" r="9" />
+              <path d="M9.6 9.3a2.5 2.5 0 014.8.9c0 1.7-2.4 2.2-2.4 3.6" />
+              <circle cx="12" cy="17" r="0.6" fill="currentColor" />
+            </svg>
+            어떻게 찍어야 하나요?
+          </button>
         </section>
+        <PhotoTipsSheet
+          open={tipsOpen}
+          subject={subjects[photoIndex] ?? subjects[0]}
+          onClose={closeTips}
+        />
 
         {state?.error && <Notice tone="red">{state.error}</Notice>}
         <div className="mobile-app-cta">
-          <button
-            type="submit"
-            className="design-button primary w-full"
-            disabled={pending || photoCount === 0}
-          >
-            {pending ? "신고 초안을 만드는 중입니다" : "신고 초안 만들기"}
-          </button>
+          {/* key를 나눠야 한다. 같은 button 요소를 재사용하면 "다음" 클릭 중에 type이 submit으로 바뀌어 폼이 제출된다 */}
+          {photoIndex < subjects.length - 1 ? (
+            <button
+              key="photo-next"
+              type="button"
+              disabled={pending}
+              onClick={() => {
+                setPhotoIndex(photoIndex + 1);
+                window.scrollTo({ top: 0 });
+              }}
+              className={`design-button w-full ${
+                takenSubjects.has(subjects[photoIndex]) ? "primary" : ""
+              }`}
+            >
+              {takenSubjects.has(subjects[photoIndex]) ? "다음" : "이 사진은 건너뛸게요"}
+            </button>
+          ) : (
+            <button
+              key="photo-submit"
+              type="submit"
+              className="design-button primary w-full"
+              disabled={pending || photoCount === 0}
+            >
+              {pending
+                ? "신고 초안을 만드는 중입니다"
+                : photoCount === 0
+                  ? "사진을 1장 이상 올려 주세요"
+                  : `사진 ${photoCount}장으로 신고 초안 만들기`}
+            </button>
+          )}
         </div>
       </div>
       </div>
     </form>
   );
 }
+
+const PROXY_RELATIONS = ["자녀", "배우자", "이장·통장", "이웃", "직접 입력"] as const;
+
+/** 밑줄형 입력칸. 포커스되면 밑줄이 주황으로 바뀐다 */
+const proxyInputClass =
+  "block w-full border-0 border-b-2 border-[var(--line-strong)] bg-transparent px-0 py-2 text-[20px] font-semibold text-[var(--foreground)] outline-none transition placeholder:font-normal placeholder:text-[#c9cfd6] focus:border-[var(--accent)]";
+
+function ProxyField({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
+  return (
+    <label className="block">
+      <span className="text-[13px] font-semibold text-[var(--muted)]">{label}</span>
+      {children}
+      {hint && <span className="mt-1.5 block text-[12.5px] text-[var(--subtle)]">{hint}</span>}
+    </label>
+  );
+}
+
+/** 숫자만 받아 010-1234-5678 꼴로 하이픈을 넣는다 */
+function formatPhone(raw: string) {
+  const d = raw.replace(/\D/g, "").slice(0, 11);
+  if (d.length < 4) return d;
+  if (d.length < 8) return `${d.slice(0, 3)}-${d.slice(3)}`;
+  return `${d.slice(0, 3)}-${d.slice(3, d.length - 4)}-${d.slice(-4)}`;
+}
+
+/** 사진 한 장씩 받는 화면의 제목. 무엇을 할지 동사로 말한다 */
+const PHOTO_PAGE_TITLE: Partial<Record<GuidedPhotoSubject, string>> = {
+  CLOSE_UP: "피해 부위를 가까이 찍어 주세요",
+  WHOLE_TREE: "나무나 시설 전체를 찍어 주세요",
+  FIELD_OVERVIEW: "농지 전체가 보이게 찍어 주세요",
+  DAMAGE_ZONE: "피해 구역을 넓게 찍어 주세요",
+};

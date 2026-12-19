@@ -3,4 +3,4 @@
  * 실제 사용자 정보가 아니다.
  */
 export const DEMO_FARMER_ID = "demo-farmer";
-export const DEMO_FARMER_LABEL = "시연용 가상 농민";
+export const DEMO_FARMER_LABEL = "시연용 가상 신고자";

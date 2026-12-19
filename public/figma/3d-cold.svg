@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96" fill="none">
+  <defs>
+    <linearGradient id="sf" x1="20" y1="12" x2="76" y2="80" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#FFFFFF"/><stop offset="0.45" stop-color="#9FD8FF"/><stop offset="1" stop-color="#3C8EE0"/></linearGradient>
+    <radialGradient id="sh" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(48 89) scale(28 4.5)"><stop offset="0" stop-color="#1E4F8C" stop-opacity="0.3"/><stop offset="1" stop-color="#1E4F8C" stop-opacity="0"/></radialGradient>
+  </defs>
+  <ellipse cx="48" cy="89" rx="28" ry="4.5" fill="url(#sh)"/>
+  <g transform="translate(2.5 3.5)" stroke="#2668B3" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"><path d="M48 14v62M21.2 29.5l53.6 31M21.2 60.5l53.6-31"/><path d="M41 19l7 7 7-7M41 71l7-7 7 7M20 38l9.5-2.5-2.5-9.5M76 52l-9.5 2.5 2.5 9.5M20 52l9.5 2.5-2.5 9.5M76 38l-9.5-2.5 2.5-9.5"/></g>
+  <g stroke="url(#sf)" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"><path d="M48 14v62M21.2 29.5l53.6 31M21.2 60.5l53.6-31"/><path d="M41 19l7 7 7-7M41 71l7-7 7 7M20 38l9.5-2.5-2.5-9.5M76 52l-9.5 2.5 2.5 9.5M20 52l9.5 2.5-2.5 9.5M76 38l-9.5-2.5 2.5-9.5"/></g>
+  <circle cx="48" cy="45" r="6" fill="#FFFFFF"/>
+  <path d="M46.5 17v12M24 31.5l6 3.5" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round"/>
+</svg>

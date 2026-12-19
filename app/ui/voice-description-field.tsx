@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { inputClass } from "./parts";
 
 type SpeechRecognitionResultItem = {
   transcript: string;
@@ -42,6 +41,7 @@ declare global {
 
 const SYMPTOM_KEYWORDS: { symptom: string; patterns: RegExp[] }[] = [
   { symptom: "과피 상처", patterns: [/상처/, /껍질/, /과피/, /찍힘/, /패임/, /터짐/, /파손/] },
+  { symptom: "과실 파손", patterns: [/깨졌/, /깨진/, /깨짐/, /쪼개/, /갈라/, /으깨/] },
   { symptom: "낙과", patterns: [/낙과/, /떨어/, /후두둑/, /바닥/] },
   { symptom: "변색", patterns: [/변색/, /누렇/, /갈색/, /까맣/, /얼룩/, /색이/] },
   { symptom: "부패 의심", patterns: [/부패/, /썩/, /무르/, /물러/, /곰팡이/] },
@@ -190,46 +190,72 @@ export function VoiceDescriptionField({
   }
 
   return (
-    <div className="space-y-2">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <label htmlFor="description-input" className="text-base font-bold text-[var(--foreground)]">
-          {label}
-          {hint && <span className="ml-2 text-xs font-normal text-[var(--muted)]">{hint}</span>}
-        </label>
+    <div className="space-y-2.5">
+      <label htmlFor="description-input" className="block">
+        <span className="block text-[17px] font-bold text-[var(--foreground)]">{label}</span>
+        {hint && <span className="mt-0.5 block text-[13px] text-[var(--subtle)]">{hint}</span>}
+      </label>
+
+      {/* 회색 입력 상자 안 오른쪽 아래에 마이크 버튼을 둔다 */}
+      <div
+        className={`relative rounded-2xl bg-[var(--fill)] transition focus-within:bg-white focus-within:shadow-[0_0_0_2px_var(--accent)] ${
+          listening ? "bg-white shadow-[0_0_0_2px_var(--accent)]" : ""
+        }`}
+      >
+        <textarea
+          id="description-input"
+          name={includeName ? "description" : undefined}
+          rows={rows}
+          value={text}
+          onChange={(event) => setTextValue(event.target.value)}
+          placeholder={placeholder}
+          className={`block w-full resize-none bg-transparent px-4 pt-3.5 text-[16px] leading-relaxed text-[var(--foreground)] outline-none placeholder:text-[var(--subtle)] ${
+            supported ? "pb-14" : "pb-3.5"
+          }`}
+        />
         {supported && (
-          <button
-            type="button"
-            onClick={toggleVoice}
-            aria-pressed={listening}
-            className={`inline-flex min-h-[44px] items-center gap-2 rounded-xl border px-3.5 py-2 text-sm font-bold cursor-pointer ${
-              listening
-                ? "border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-text)]"
-                : "border-[var(--line)] bg-[var(--surface)] text-[var(--foreground)]"
-            }`}
-          >
-            <span aria-hidden="true">{listening ? "■" : "🎙"}</span>
-            {listening ? "듣는 중… 누르면 멈춤" : "말로 입력하기"}
-          </button>
+          <div className="absolute bottom-2.5 right-2.5 flex items-center gap-2">
+            {listening && (
+              <span className="text-[13px] font-bold text-[var(--accent)]" aria-hidden="true">
+                듣는 중
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={toggleVoice}
+              aria-pressed={listening}
+              aria-label={listening ? "말로 입력 멈추기" : "말로 입력하기"}
+              className={`relative flex h-10 w-10 cursor-pointer items-center justify-center rounded-full transition ${
+                listening
+                  ? "bg-[var(--accent)] text-white"
+                  : "bg-white text-[var(--foreground-2)] shadow-[0_1px_3px_rgba(0,0,0,0.12)] hover:text-[var(--accent)]"
+              }`}
+            >
+              {listening && (
+                <span className="absolute inset-0 animate-ping rounded-full bg-[var(--accent)] opacity-30" aria-hidden="true" />
+              )}
+              {listening ? (
+                <svg aria-hidden="true" viewBox="0 0 20 20" width="16" height="16" fill="currentColor">
+                  <rect x="5" y="5" width="10" height="10" rx="2" />
+                </svg>
+              ) : (
+                <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <rect x="9" y="3" width="6" height="11" rx="3" />
+                  <path d="M5 11a7 7 0 0014 0M12 18v3" />
+                </svg>
+              )}
+            </button>
+          </div>
         )}
       </div>
 
-      <textarea
-        id="description-input"
-        name={includeName ? "description" : undefined}
-        rows={rows}
-        value={text}
-        onChange={(event) => setTextValue(event.target.value)}
-        placeholder={placeholder}
-        className={inputClass}
-      />
-
       {interim && (
-        <p className="rounded-xl bg-[var(--fill)] px-3 py-2 text-sm text-[var(--muted)]" aria-live="polite">
-          인식 중: {interim}
+        <p className="rounded-xl bg-[var(--fill)] px-3 py-2 text-[14px] text-[var(--muted)]" aria-live="polite">
+          {interim}
         </p>
       )}
       {status && (
-        <p className="text-xs leading-relaxed text-[var(--active)]" role="status" aria-live="polite">
+        <p className="text-[13px] leading-relaxed text-[var(--active)]" role="status" aria-live="polite">
           {status}
         </p>
       )}

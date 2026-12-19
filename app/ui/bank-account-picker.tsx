@@ -8,6 +8,7 @@ import {
   PRIMARY_BANKS,
   accountDigits,
   findBank,
+  formatAccount,
   isAccountLengthValid,
   maskAccount,
   type Bank,
@@ -18,32 +19,15 @@ import { FigmaIcon } from "./figma-icon";
 const VERIFY_DELAY_MS = 700;
 
 export function BankLogo({ bank, size = 32 }: { bank: Bank | undefined; size?: number }) {
-  if (bank?.logo) {
-    return (
-      <span
-        aria-hidden="true"
-        className="inline-flex shrink-0 items-center justify-center"
-        style={{ width: size, height: size }}
-      >
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img alt="" src={bank.logo} className="max-h-full max-w-full object-contain" />
-      </span>
-    );
-  }
-  const monogram = bank?.monogram ?? { text: bank?.name.slice(0, 1) ?? "?", color: "#8b95a1" };
+  if (!bank) return <span aria-hidden="true" className="inline-block shrink-0" style={{ width: size, height: size }} />;
   return (
     <span
       aria-hidden="true"
-      className="inline-flex shrink-0 items-center justify-center rounded-full font-extrabold text-white"
-      style={{
-        width: size,
-        height: size,
-        background: monogram.color,
-        fontSize: monogram.text.length > 1 ? size * 0.32 : size * 0.46,
-        letterSpacing: "-0.04em",
-      }}
+      className="inline-flex shrink-0 items-center justify-center"
+      style={{ width: size, height: size }}
     >
-      {monogram.text}
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img alt="" src={bank.logo} className="max-h-full max-w-full object-contain" />
     </span>
   );
 }
@@ -54,17 +38,12 @@ function BankTile({ bank, active, onSelect }: { bank: Bank; active: boolean; onS
       type="button"
       aria-pressed={active}
       onClick={onSelect}
-      className={`relative flex min-h-[84px] cursor-pointer flex-col items-center justify-center gap-1.5 rounded-2xl border px-1.5 py-3 text-center transition ${
+      className={`flex min-h-[84px] cursor-pointer flex-col items-center justify-center gap-1.5 rounded-2xl border px-1.5 py-3 text-center transition ${
         active
           ? "border-[var(--accent)] bg-[var(--peach-bg)] shadow-[0_0_0_1px_var(--accent)]"
           : "border-[var(--line-strong)] bg-white hover:border-[#d1d6db] hover:bg-[var(--fill)]"
       }`}
     >
-      {active && (
-        <span className="absolute right-1.5 top-1.5">
-          <FigmaIcon name="icon-check-green" size={16} />
-        </span>
-      )}
       <BankLogo bank={bank} size={30} />
       <span
         className={`text-[14px] font-bold leading-tight tracking-[-0.02em] ${
@@ -115,6 +94,7 @@ export function BankAccountPicker({
 
   function selectBank(bank: Bank) {
     onBankChange(bank.name);
+    if (accountNumber) onAccountChange(formatAccount(bank.id, accountNumber));
     // 은행을 고르면 바로 계좌번호를 입력할 수 있게 한다.
     requestAnimationFrame(() => accountInput.current?.focus({ preventScroll: true }));
   }
@@ -228,14 +208,24 @@ export function BankAccountPicker({
             disabled={!selected}
             aria-invalid={digitCount > 0 && !lengthOk}
             aria-describedby="payout-account-help"
-            onChange={(e) => onAccountChange(e.target.value.replace(/[^\d-]/g, "").slice(0, 24))}
+            onChange={(e) => {
+              const input = e.target;
+              let raw = input.value;
+              // 하이픈만 지운 경우에는 그 앞 숫자를 지운 것으로 본다. 그렇지 않으면 하이픈이 바로 다시 생겨 지워지지 않는다.
+              if (raw.length < accountNumber.length && accountDigits(raw) === accountDigits(accountNumber)) {
+                const cut = input.selectionStart ?? raw.length;
+                const before = raw.slice(0, cut).replace(/\d(?=[^\d]*$)/, "");
+                raw = before + raw.slice(cut);
+              }
+              onAccountChange(formatAccount(selected?.id, raw));
+            }}
             onKeyDown={(e) => {
               if (e.key === "Enter") {
                 e.preventDefault();
                 verify();
               }
             }}
-            placeholder={selected ? "숫자만 입력해도 돼요" : "은행을 먼저 골라 주세요"}
+            placeholder={selected ? "숫자만 입력해 주세요" : "은행을 먼저 골라 주세요"}
             className="min-w-0 flex-1 rounded-xl border border-[var(--line-strong)] bg-white px-4 py-3.5 text-[17px] font-semibold tabular-nums tracking-[0.02em] text-[var(--foreground)] outline-none transition placeholder:text-[15px] placeholder:font-normal placeholder:tracking-normal placeholder:text-[#a0a7b1] focus:border-[var(--accent)] focus:ring-2 focus:ring-[var(--accent)]/15 disabled:bg-[var(--fill)]"
           />
           <button
@@ -258,13 +248,9 @@ export function BankAccountPicker({
         >
           {digitCount > 0 && !lengthOk
             ? `계좌번호는 숫자 ${ACCOUNT_DIGITS_MIN}~${ACCOUNT_DIGITS_MAX}자리예요. 지금 ${digitCount}자리 입력했어요.`
-            : "하이픈(-)은 넣지 않아도 돼요."}
+            : "숫자만 입력하면 하이픈(-)은 자동으로 들어가요."}
         </p>
       </div>
-
-      <p className="text-[12.5px] leading-[1.5] text-[#8b95a1]">
-        시연 화면이라 실제 은행 조회 없이 확인 처리돼요. 은행 로고는 각 금융기관의 상표예요.
-      </p>
     </div>
   );
 }

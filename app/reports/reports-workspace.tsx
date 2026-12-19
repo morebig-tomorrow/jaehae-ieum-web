@@ -10,6 +10,9 @@ import { FigmaIcon } from "../ui/figma-icon";
 import { ReportList } from "../ui/report-list";
 import { ReportManageActions, useWithdrawnReportIds } from "../ui/report-manage-actions";
 
+// 토스·당근처럼 번호 페이지 대신 10건씩 이어 붙이는 "더 보기"로 나눠 보여 준다.
+const PAGE_SIZE = 10;
+
 export interface ReportWithTimeline {
   report: Report;
   timeline: Timeline | null;
@@ -25,9 +28,15 @@ export function ReportsWorkspace({
   defaultDisasterName?: string;
 }) {
   const [selectedId, setSelectedId] = useState<number>(items[0]?.report.id ?? 0);
+  const [filter, setFilter] = useState<"all" | "draft" | "submitted">("all");
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const withdrawnIds = useWithdrawnReportIds();
 
   const reports = items.map(({ report }) => report);
+  const draftCount = reports.filter(({ status }) => status === "DRAFT").length;
+  const filteredReports = reports.filter(({ status }) =>
+    filter === "all" ? true : filter === "draft" ? status === "DRAFT" : status !== "DRAFT",
+  );
   const activeItem = items.find(({ report }) => report.id === selectedId) ?? items[0];
   const activeReport = activeItem?.report;
   const activeTimeline = activeItem?.timeline ?? null;
@@ -55,31 +64,82 @@ export function ReportsWorkspace({
         <div className="farmer-page-card farmer-card-mobile-plain">
           <div>
             <h1 className="screen-title">내가 남긴 신고</h1>
-            <p className="support-text">
-              신고를 선택해 지난 기록과 처리 상태를 확인하세요. 농가당 최대 10건까지 추가할 수 있어요.
+            <p className="support-text mt-1">신고를 눌러 기록과 처리 상태를 확인하세요.</p>
+          </div>
+
+          {reports.length > 0 && (
+            <div className="flex gap-2" role="tablist" aria-label="신고 상태로 보기">
+              {(
+                [
+                  ["all", "전체", reports.length],
+                  ["draft", "작성 중", draftCount],
+                  ["submitted", "제출함", reports.length - draftCount],
+                ] as const
+              ).map(([key, label, count]) => {
+                const on = filter === key;
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    role="tab"
+                    aria-selected={on}
+                    onClick={() => {
+                      setFilter(key);
+                      setVisibleCount(PAGE_SIZE);
+                    }}
+                    className={`cursor-pointer rounded-full px-3.5 py-2 text-[14px] font-semibold transition ${
+                      on
+                        ? "bg-[var(--foreground)] text-white"
+                        : "bg-[var(--fill)] text-[var(--foreground-2)] hover:bg-[var(--fill-soft)]"
+                    }`}
+                  >
+                    {label} <span className={on ? "text-white/70" : "text-[var(--muted)]"}>{count}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {filteredReports.length === 0 && reports.length > 0 ? (
+            <p className="rounded-2xl bg-[var(--fill)] px-4 py-6 text-center text-[14px] text-[var(--muted)]">
+              {filter === "draft" ? "작성 중인 신고가 없어요." : "아직 제출한 신고가 없어요."}
             </p>
-          </div>
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="count-chip">신고 {reports.length} / 10건</span>
+          ) : (
+            <>
+              <ReportList
+                reports={filteredReports.slice(0, visibleCount)}
+                disasterName={defaultDisasterName}
+                showManageActions
+              />
+              {filteredReports.length > visibleCount && (
+                <button
+                  type="button"
+                  onClick={() => setVisibleCount((n) => n + PAGE_SIZE)}
+                  className="flex h-12 w-full cursor-pointer items-center justify-center gap-1 rounded-xl text-[15px] font-semibold text-[var(--foreground-2)] transition hover:bg-[var(--fill)]"
+                >
+                  더 보기
+                  <span className="text-[var(--muted)]">
+                    ({Math.min(visibleCount, filteredReports.length)}/{filteredReports.length})
+                  </span>
+                  <svg aria-hidden="true" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M3.5 6l4.5 4.5L12.5 6" />
+                  </svg>
+                </button>
+              )}
+            </>
+          )}
+
+          {reports.length < 10 && (
             <Link
-              href="/benefits"
-              className="text-[13px] font-bold text-[var(--accent)] hover:underline"
+              href="/reports/new"
+              className="flex h-14 w-full items-center justify-center gap-1.5 rounded-2xl border-[1.5px] border-dashed border-[#D1D6DB] text-[15px] font-semibold text-[var(--foreground-2)] transition hover:bg-[var(--fill-soft)]"
             >
-              예상 피해보상 · 지원 안내 →
+              <svg aria-hidden="true" viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+                <path d="M8 3v10M3 8h10" />
+              </svg>
+              새 피해 신고하기
             </Link>
-          </div>
-          <ReportList
-            reports={reports}
-            statusTone="green"
-            disasterName={defaultDisasterName}
-            showManageActions
-          />
-          <Link
-            href="/reports/new"
-            className="design-button full border border-dashed border-[var(--peach-border)] bg-[var(--peach-bg)] text-[var(--active)]"
-          >
-            + 새 피해 내용 추가하기 ({reports.length} / 10건)
-          </Link>
+          )}
         </div>
       </div>
 
@@ -214,9 +274,6 @@ export function ReportsWorkspace({
                     ? "선택한 신고 초안 이어서 작성"
                     : "선택한 신고 상세 보기"}
                 </Link>
-                <Link href={`/schedule?reportId=${activeReport.id}`} className="design-button full">
-                  관찰 일정 확인
-                </Link>
               </div>
             )}
           </section>
@@ -308,7 +365,7 @@ export function ReportsWorkspace({
                               >
                                 {[
                                   observation.estimatedDamageAreaM2 != null
-                                    ? `농민 추정 ${formatArea(observation.estimatedDamageAreaM2)}`
+                                    ? `신고자 추정 ${formatArea(observation.estimatedDamageAreaM2)}`
                                     : null,
                                   `사진 ${observation.evidences.length}장`,
                                 ]

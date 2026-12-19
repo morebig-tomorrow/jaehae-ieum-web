@@ -66,3 +66,17 @@ export function Skeleton({ lines = 3 }: { lines?: number }) {
     </div>
   );
 }
+
+/** 새 신고 화면과 같은 밑줄형 입력칸 */
+export const lineInputClass =
+  "block w-full border-0 border-b-2 border-[var(--line-strong)] bg-transparent px-0 py-2 text-[19px] font-semibold text-[var(--foreground)] outline-none transition placeholder:font-normal placeholder:text-[#c9cfd6] focus:border-[var(--accent)]";
+
+export function LineField({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }) {
+  return (
+    <label className="block">
+      <span className="text-[13px] font-semibold text-[var(--muted)]">{label}</span>
+      {children}
+      {hint && <span className="mt-1.5 block text-[12.5px] text-[var(--subtle)]">{hint}</span>}
+    </label>
+  );
+}

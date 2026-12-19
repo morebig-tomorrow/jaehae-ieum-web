@@ -10,21 +10,25 @@ export type DisasterFormConfig = {
   photoDefaults: PhotoSubject[];
   photoGuide: string;
   voicePlaceholder: string;
+  /** public/figma 아래 3D 아이콘 이름 */
+  icon: string;
 };
 
 const DISASTER_FORMS: Record<string, DisasterFormConfig> = {
   HAIL: {
     code: "HAIL",
+    icon: "3d-hail",
     label: "우박",
     formTitle: "우박 피해 신고서",
-    summary: "과실 상처·낙과·변색·가지 꺾임 중심으로 기록해요.",
-    symptoms: ["과피 상처", "낙과", "변색", "부패 의심", "가지 꺾임", "잎 손상"],
+    summary: "과실 상처·파손·낙과·변색 중심으로 기록해요.",
+    symptoms: ["과피 상처", "과실 파손", "낙과", "변색", "부패 의심", "가지 꺾임", "잎 손상"],
     photoDefaults: ["CLOSE_UP", "WHOLE_TREE", "FIELD_OVERVIEW"],
     photoGuide: "과실 가까이, 나무 전체, 밭 전경 순서로 남기면 우박 피해 범위를 확인하기 쉬워요.",
     voicePlaceholder: "예: 우박으로 감귤 껍질에 상처가 생기고 일부 떨어졌어요",
   },
   STRONG_WIND: {
     code: "STRONG_WIND",
+    icon: "3d-wind",
     label: "강풍",
     formTitle: "강풍 피해 신고서",
     summary: "낙과·쓰러짐(도복)·가지 꺾임·시설 파손 중심으로 기록해요.",
@@ -35,6 +39,7 @@ const DISASTER_FORMS: Record<string, DisasterFormConfig> = {
   },
   FLOODING: {
     code: "FLOODING",
+    icon: "3d-rain",
     label: "침수",
     formTitle: "침수 피해 신고서",
     summary: "침수 흔적·물 고임·뿌리 썩음·토사 유입 중심으로 기록해요.",
@@ -45,6 +50,7 @@ const DISASTER_FORMS: Record<string, DisasterFormConfig> = {
   },
   HEAVY_RAIN: {
     code: "HEAVY_RAIN",
+    icon: "3d-rain",
     label: "집중호우",
     formTitle: "집중호우 피해 신고서",
     summary: "침수 흔적·물 고임·토사 유입·쓰러짐 중심으로 기록해요.",
@@ -55,6 +61,7 @@ const DISASTER_FORMS: Record<string, DisasterFormConfig> = {
   },
   COLD_DAMAGE: {
     code: "COLD_DAMAGE",
+    icon: "3d-cold",
     label: "냉해",
     formTitle: "냉해 피해 신고서",
     summary: "잎 마름·과실 언 피해·변색·고사 의심 중심으로 기록해요.",
@@ -72,6 +79,7 @@ export function getDisasterFormConfig(disasterType: string | null | undefined): 
   const label = disasterType ? disasterLabel(disasterType) : "농업재해";
   return {
     code: disasterType ?? "OTHER",
+    icon: "3d-rain",
     label,
     formTitle: `${label} 피해 신고서`,
     summary: "관찰된 피해 증상과 추정 면적, 사진을 함께 기록해요.",

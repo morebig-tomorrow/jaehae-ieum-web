@@ -3,6 +3,7 @@
 import { useActionState } from "react";
 
 import type { FormState } from "../lib/types";
+import { FormAiProgress } from "./ai-progress-overlay";
 import { SubmitButton } from "./buttons";
 import { Field, Notice, inputClass } from "./parts";
 
@@ -21,15 +22,6 @@ export function SubmitForm({
   askOptionalReason?: boolean;
 }) {
   const [state, formAction] = useActionState(action, undefined);
-  if (savedReason) {
-    return (
-      <form action={formAction} className="space-y-3">
-        <input type="hidden" name="supplementUnavailableReason" value={savedReason} />
-        {state?.error && <Notice tone="red">{state.error}</Notice>}
-        <SubmitButton label="피해 신고 제출하기" pendingLabel="제출하는 중입니다" />
-      </form>
-    );
-  }
   const reasonField = (
     <Field label="추가 촬영이 어려운 사유" hint={requireReason ? "사진이 없어 꼭 적어야 합니다" : "필요할 때만"}>
       <textarea
@@ -44,13 +36,14 @@ export function SubmitForm({
   );
   return (
     <form action={formAction} className="space-y-3">
-      {requireReason ? reasonField : askOptionalReason && (
+      <FormAiProgress preset="report-submit" />
+      {savedReason ? <input type="hidden" name="supplementUnavailableReason" value={savedReason} /> : requireReason ? reasonField : askOptionalReason && (
         <details className="history-details">
           <summary>추가 촬영이 어렵다면 사유를 남겨주세요.</summary>
           <div className="mt-2">{reasonField}</div>
         </details>
       )}
-      {state?.error && <Notice tone="red">{state.error}</Notice>}
+      {state?.error && <div role="alert"><Notice tone="red">{state.error}</Notice></div>}
       <SubmitButton label="피해 신고 제출하기" pendingLabel="제출하는 중입니다" />
     </form>
   );
