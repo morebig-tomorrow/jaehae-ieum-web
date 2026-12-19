@@ -5,7 +5,6 @@ import { maskAccount } from "../lib/banks";
 import {
   HOUSING_TYPE_OPTIONS,
   INDIRECT_SUPPORT_ITEMS,
-  REPORTER_RELATION_OPTIONS,
   createDefaultSupplement,
   housingTypeLabel,
   reporterRelationLabel,
@@ -347,31 +346,6 @@ export function OfficialDisasterReportForm({
           </div>
         </div>
 
-        {/* 피해자와의 관계 */}
-        <div className="space-y-2 pt-1">
-          <p className="text-[13.5px] font-semibold text-[#333D4B]">신고인과 피해자와의 관계</p>
-          <div className="grid grid-cols-4 gap-1.5" role="radiogroup" aria-label="피해자와의 관계">
-            {REPORTER_RELATION_OPTIONS.map((opt) => {
-              const active = form.reporterRelation === opt.value;
-              return (
-                <button
-                  key={opt.value}
-                  type="button"
-                  role="radio"
-                  aria-checked={active}
-                  onClick={() => patch({ reporterRelation: opt.value })}
-                  className={`min-h-[40px] cursor-pointer rounded-xl px-2 text-[13px] font-semibold transition ${
-                    active
-                      ? "bg-[#191F28] text-white"
-                      : "bg-[#F2F4F6] text-[#4E5968] hover:bg-[#E5E8EB]"
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              );
-            })}
-          </div>
-        </div>
       </section>
 
       {/* 제3쪽 법정 동의서 */}
