@@ -16,13 +16,13 @@ import { DesignHeader, FarmerPcFooter } from "@/app/ui/design-shell";
 import { photoLabels } from "@/app/ui/evidence-grid";
 import { EvidenceImage } from "@/app/ui/evidence-image";
 import { FigmaIcon } from "@/app/ui/figma-icon";
-import { Skeleton } from "@/app/ui/parts";
+import { Badge, Skeleton } from "@/app/ui/parts";
 import { ReviewResultView } from "@/app/ui/review-result";
 import { TemporalResultView } from "@/app/ui/temporal-result";
 
 type DetailPageProps = PageProps<"/reports/[id]/observations/[observationId]">;
 
-function ObservationPhotos({ evidences }: { evidences: Evidence[] }) {
+function ObservationPhotos({ evidences, linkable = false }: { evidences: Evidence[]; linkable?: boolean }) {
   if (evidences.length === 0) {
     return <p className="support-text">첨부한 사진이 없어요.</p>;
   }
@@ -31,7 +31,7 @@ function ObservationPhotos({ evidences }: { evidences: Evidence[] }) {
       className={evidences.length >= 3 ? "obs-photos three" : "obs-photos two"}
     >
       {evidences.map((evidence) => (
-        <figure key={evidence.id}>
+        <figure key={evidence.id} id={linkable ? `photo-${evidence.id}` : undefined} tabIndex={linkable ? -1 : undefined} className="scroll-mt-20 target:ring-2 target:ring-[var(--accent)]">
           <span className="obs-photo"><EvidenceImage src={evidence.url} alt={SUBJECT_LABEL[evidence.subject]} /></span>
           <figcaption>{SUBJECT_LABEL[evidence.subject]}</figcaption>
         </figure>
@@ -138,12 +138,12 @@ async function ObservationDetail({ params, searchParams }: DetailPageProps) {
   const cultivation = report.cultivationAreaM2 ?? null;
   const initialArea = report.initialDamageAreaM2 ?? initialEntry?.observation.estimatedDamageAreaM2 ?? null;
   const initialPct =
-    cultivation && initialArea ? Math.min(100, Math.round((initialArea / cultivation) * 100)) : null;
+    cultivation && initialArea != null ? Math.min(100, Math.round((initialArea / cultivation) * 100)) : null;
 
   const rightObs = rightEntry?.observation;
   const rightArea = rightObs?.estimatedDamageAreaM2 ?? null;
   const rightPct =
-    cultivation && rightArea ? Math.min(100, Math.round((rightArea / cultivation) * 100)) : null;
+    cultivation && rightArea != null ? Math.min(100, Math.round((rightArea / cultivation) * 100)) : null;
   const areaDelta =
     initialArea != null && rightArea != null ? rightArea - initialArea : null;
   const rightDate = rightObs
@@ -162,7 +162,7 @@ async function ObservationDetail({ params, searchParams }: DetailPageProps) {
         borderless
         farmerNavActive="reports"
       />
-      <div className="farmer-home-surface farmer-plain with-fixed-actions">
+      <div className="farmer-home-surface farmer-plain">
         <main className="farmer-width farmer-responsive-width farmer-main farmer-responsive-main">
           {/* PC (>= 900px) 2컬럼 비교 (Figma 06 · 192:964): 최초 원본 & 추가 기록 나란히 */}
           {showPcComparison && initialEntry && rightObs && (
@@ -202,12 +202,11 @@ async function ObservationDetail({ params, searchParams }: DetailPageProps) {
                         {initialPct != null ? ` (약 ${initialPct}%)` : ""}
                       </span>
                     </div>
-                    <div className="damage-meter-track">
-                      <div
-                        className="damage-meter-fill"
-                        style={{ width: `${Math.max(6, initialPct ?? 30)}%` }}
-                      />
-                    </div>
+                    {initialPct != null && (
+                      <div className="damage-meter-track">
+                        <div className="damage-meter-fill" style={{ width: `${initialPct}%` }} />
+                      </div>
+                    )}
                   </div>
 
                   <ObservationPhotos evidences={initialEntry.observation.evidences} />
@@ -253,15 +252,13 @@ async function ObservationDetail({ params, searchParams }: DetailPageProps) {
                         {areaDelta != null && areaDelta > 0
                           ? ` · +${formatArea(areaDelta)}`
                           : ""}
-                        {rightPct != null ? ")" : ""}
                       </span>
                     </div>
-                    <div className="damage-meter-track">
-                      <div
-                        className="damage-meter-fill"
-                        style={{ width: `${Math.max(6, rightPct ?? 55)}%` }}
-                      />
-                    </div>
+                    {rightPct != null && (
+                      <div className="damage-meter-track">
+                        <div className="damage-meter-fill" style={{ width: `${rightPct}%` }} />
+                      </div>
+                    )}
                   </div>
 
                   <ObservationPhotos evidences={rightObs.evidences} />
@@ -280,7 +277,7 @@ async function ObservationDetail({ params, searchParams }: DetailPageProps) {
 
                   {rightComparison && (
                     <details className="history-details">
-                      <summary>AI 사진 분석 보기 (담당자 참고용)</summary>
+                      <summary>AI 사진 분석 보기</summary>
                       <div className="mt-3 space-y-3">
                         <TemporalResultView analysis={rightComparison} labels={labels} />
                       </div>
@@ -301,7 +298,8 @@ async function ObservationDetail({ params, searchParams }: DetailPageProps) {
           <div className={showPcComparison ? "farmer-mobile-only" : "mx-auto w-full max-w-[560px]"}>
             <section className="farmer-page-card farmer-card-mobile-plain">
               <div>
-                <h1 className="screen-title">
+                <Badge tone="neutral">{isInitial ? "최초 신고" : "추가 기록"}</Badge>
+                <h1 className="screen-title mt-2">
                   {isInitial ? "처음 신고한 피해" : `${date} 추가 기록`}
                 </h1>
                 <p className="support-text">
@@ -318,37 +316,29 @@ async function ObservationDetail({ params, searchParams }: DetailPageProps) {
                 </p>
               </div>
 
+              <dl className="flex flex-wrap gap-x-6 gap-y-2 text-sm">
+                <div>
+                  <dt className="text-[var(--muted)]">관찰 일시</dt>
+                  <dd className="mt-0.5 font-semibold">{formatMonthDayTime(observation.observedAt)}</dd>
+                </div>
+                <div>
+                  <dt className="text-[var(--muted)]">제출 일시</dt>
+                  <dd className="mt-0.5 font-semibold">{formatMonthDayTime(observation.submittedAt ?? (isInitial ? report.reportedAt : null))}</dd>
+                </div>
+              </dl>
+
               {isInitial ? (
-                <>
-                  <div className="obs-summary">
-                    <span className="text-[14px] font-semibold text-[var(--foreground)]">최초 신고 피해물량</span>
-                    {report.damageItems?.length ? report.damageItems.map((item) => (
-                      <div className="obs-summary-row" key={item.itemNo}>
-                        {item.itemNo}. {item.facilityName}
-                        <strong>{formatDamageQuantity(item.reportedQuantity)}</strong>
-                      </div>
-                    )) : <strong>{formatArea(report.initialDamageAreaM2)}</strong>}
-                    {observation.description && (
-                      <p className="text-[14px] text-[var(--muted)]">
-                        {observation.description}
-                      </p>
-                    )}
-                  </div>
-                  <ObservationPhotos evidences={observation.evidences} />
-                  <div className="callout-success">
-                    <div className="callout-success-title">
-                      <FigmaIcon name="2d-check-complete" size={26} />
-                      기존 신고 값은 보존돼요
+                <div className="obs-summary">
+                  <span className="text-[14px] font-semibold text-[var(--foreground)]">최초 신고 피해물량</span>
+                  {report.damageItems?.length ? report.damageItems.map((item) => (
+                    <div className="obs-summary-row" key={item.itemNo}>
+                      {item.itemNo}. {item.facilityName}
+                      <strong>{formatDamageQuantity(item.reportedQuantity)}</strong>
                     </div>
-                    <p>
-                      시간이 지난 뒤 새 피해가 보이면 같은 신고에 관찰 기록을
-                      추가하세요.
-                    </p>
-                  </div>
-                </>
+                  )) : <strong>{formatArea(report.initialDamageAreaM2)}</strong>}
+                </div>
               ) : (
                 <>
-                  <ObservationPhotos evidences={observation.evidences} />
                   <div className="obs-summary">
                     {observation.itemEstimates?.length ? observation.itemEstimates.map((estimate) => (
                       <div className="obs-summary-row" key={estimate.itemNo}>
@@ -383,16 +373,24 @@ async function ObservationDetail({ params, searchParams }: DetailPageProps) {
                         : "사진 비교와 피해 범위는 현장조사에서 확인할 예정이에요."}
                     </p>
                   </div>
-                  <p className="text-[13px] text-[var(--muted)]">
-                    관찰 {formatMonthDayTime(observation.observedAt)} · 제출{" "}
-                    {formatMonthDayTime(observation.submittedAt)}
-                  </p>
                 </>
               )}
 
+              {observation.description?.trim() && (
+                <section className="space-y-1.5">
+                  <h2 className="section-heading">신고인이 적은 설명</h2>
+                  <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-[var(--foreground-2)]">{observation.description}</p>
+                </section>
+              )}
+
+              <section className="space-y-2 border-t border-[var(--line)] pt-4">
+                <h2 className="section-heading">첨부 사진 {observation.evidences.length}장</h2>
+                <ObservationPhotos evidences={observation.evidences} linkable />
+              </section>
+
               {(comparison || review) && (
                 <details className="history-details">
-                  <summary>AI 사진 분석 보기 (담당자 참고용)</summary>
+                  <summary>AI 사진 분석 보기</summary>
                   <div className="mt-3 space-y-3">
                     {comparison && (
                       <TemporalResultView
@@ -401,17 +399,15 @@ async function ObservationDetail({ params, searchParams }: DetailPageProps) {
                       />
                     )}
                     {review && (
-                      <ReviewResultView analysis={review} labels={labels} />
+                      <ReviewResultView analysis={review} labels={labels} evidences={observation.evidences} />
                     )}
                   </div>
                 </details>
               )}
 
-              <div className="fixed-actions">
-                <Link href={backHref} className="design-button primary">
-                  {isInitial ? "날짜별 기록 보기" : "날짜별 기록으로 돌아가기"}
-                </Link>
-              </div>
+              <Link href={backHref} className="design-button full">
+                날짜별 기록으로 돌아가기
+              </Link>
             </section>
           </div>
         </main>
