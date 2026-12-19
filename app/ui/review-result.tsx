@@ -14,9 +14,12 @@ function particle(word: string, withFinal: string, withoutFinal: string) {
 }
 
 /** 사진 사전검토 화면의 제목. Figma 88:384 "과실 상처가 보여요", 88:428 "밭 전경을 확인했어요". */
-export function reviewHeadline(analysis: Analysis | null) {
+export function reviewHeadline(analysis: Analysis | null, photos?: { retake: boolean; unreviewed: boolean }) {
   if (!analysis || analysis.status !== "COMPLETED" || analysis.source !== "LIVE" || !analysis.result) return "첨부한 사진을 확인해요";
   const result = analysis.result as ReviewResult;
+  // 교체한 사진의 옛 결과가 남아 있을 수 있어, 지금 첨부된 사진을 기준으로 받는다.
+  if (photos?.retake) return "다시 촬영하면 좋은 사진이 있어요";
+  if (photos?.unreviewed) return "아직 검토하지 않은 사진이 있어요";
   if (!result.missing_evidence?.length) {
     const label = result.satisfied_evidence?.at(-1)?.label;
     return label ? `${label}${particle(label, "을", "를")} 확인했어요` : "필요한 사진을 확인했어요";
@@ -33,9 +36,11 @@ export function ReviewStepView({
   analysis,
   addPhoto,
   damageItems,
+  retakePhotos,
 }: {
   analysis: Analysis | null;
   addPhoto?: ReactNode;
+  retakePhotos?: ReactNode;
   damageItems?: DamageItem[];
 }) {
   if (!analysis || analysis.status === "FAILED" || analysis.source !== "LIVE") {
@@ -68,20 +73,22 @@ export function ReviewStepView({
 
   return (
     <>
-
-      <div className={missing.length ? "review-card" : "review-card success"}>
+      {retakePhotos}
+      <div className={missing.length || retakePhotos ? "review-card" : "review-card success"}>
         <div className="review-card-title">
           <FigmaIcon name="2d-ai-scan" size={missing.length ? 28 : 26} />
           사진에서 보이는 내용
         </div>
         {seen.length > 0 ? (
           <ul className="review-card-body">
-            {seen.map((finding) => (
-              <li key={finding.phenomenon}>{finding.description || finding.phenomenon}</li>
+            {seen.map((finding, index) => (
+              <li key={`${finding.evidence_ids?.[0]}-${index}`}>{finding.description || finding.phenomenon}</li>
             ))}
           </ul>
         ) : (
-          <p className="review-card-body">사진에서 뚜렷한 피해 현상을 찾지 못했어요.</p>
+          <p className="review-card-body">
+            {retakePhotos ? "다시 촬영을 권장하는 사진은 분석에서 뺐어요." : "사진에서 뚜렷한 피해 현상을 찾지 못했어요."}
+          </p>
         )}
         <p className="review-card-body">사진을 기준으로 작성한 안내입니다.</p>
       </div>

@@ -1,7 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
-import { analyzeObservation } from "@/app/actions";
 import { api } from "@/app/lib/api";
 import {
   dayNumberFrom,
@@ -13,7 +12,6 @@ import {
 import { disasterLabel, SUBJECT_LABEL } from "@/app/lib/labels";
 import { getDemoReport } from "@/app/lib/report-page";
 import type { Evidence } from "@/app/lib/types";
-import { ActionButton } from "@/app/ui/buttons";
 import { DesignHeader, FarmerPcFooter } from "@/app/ui/design-shell";
 import { photoLabels } from "@/app/ui/evidence-grid";
 import { EvidenceImage } from "@/app/ui/evidence-image";
@@ -280,23 +278,14 @@ async function ObservationDetail({ params, searchParams }: DetailPageProps) {
                     </p>
                   </div>
 
-                  <details className="history-details">
-                    <summary>AI 사진 분석 보기 (담당자 참고용)</summary>
-                    <div className="mt-3 space-y-3">
-                      {rightComparison && (
+                  {rightComparison && (
+                    <details className="history-details">
+                      <summary>AI 사진 분석 보기 (담당자 참고용)</summary>
+                      <div className="mt-3 space-y-3">
                         <TemporalResultView analysis={rightComparison} labels={labels} />
-                      )}
-                      {(!rightComparison || rightComparison.status === "FAILED") && (
-                        <ActionButton
-                          action={analyzeObservation.bind(null, rightObs.id)}
-                          label="이전 기록과 비교"
-                          pendingLabel="비교하는 중입니다"
-                          variant="secondary"
-                          aiPreset="observation-compare"
-                        />
-                      )}
-                    </div>
-                  </details>
+                      </div>
+                    </details>
+                  )}
 
                   <div className="mt-auto pt-1">
                     <Link href={backHref} className="design-button full">
@@ -401,7 +390,7 @@ async function ObservationDetail({ params, searchParams }: DetailPageProps) {
                 </>
               )}
 
-              {(comparison || review || !isInitial) && (
+              {(comparison || review) && (
                 <details className="history-details">
                   <summary>AI 사진 분석 보기 (담당자 참고용)</summary>
                   <div className="mt-3 space-y-3">
@@ -414,16 +403,6 @@ async function ObservationDetail({ params, searchParams }: DetailPageProps) {
                     {review && (
                       <ReviewResultView analysis={review} labels={labels} />
                     )}
-                    {!isInitial &&
-                      (!comparison || comparison.status === "FAILED") && (
-                        <ActionButton
-                          action={analyzeObservation.bind(null, observation.id)}
-                          label="이전 기록과 비교"
-                          pendingLabel="비교하는 중입니다"
-                          variant="secondary"
-                          aiPreset="observation-compare"
-                        />
-                      )}
                   </div>
                 </details>
               )}

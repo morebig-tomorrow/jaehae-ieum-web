@@ -95,19 +95,34 @@ export type Finding = {
   evidence_ids?: string[];
 };
 
+type Quality = "GOOD" | "POOR" | "UNKNOWN";
+
+/** 신고 검토(v0.9)의 사진 한 장 분석 결과. */
+export type PhotoAnalysis = {
+  evidence_id: string;
+  subject: PhotoSubject;
+  subject_match: "MATCH" | "MISMATCH" | "UNKNOWN";
+  crop_identifiable: Quality;
+  focus: Quality;
+  brightness: Quality;
+  coverage: Quality;
+  status: "SUITABLE" | "RETAKE";
+  issues: ("FOCUS" | "BRIGHTNESS" | "SUBJECT_MISMATCH" | "COVERAGE")[];
+  message: string | null;
+  findings: Finding[];
+  reused: boolean;
+};
+
 export type ReviewResult = {
+  /** v0.9 이전에 저장한 검토 결과에는 없다. */
+  photos?: PhotoAnalysis[];
   observed_damage?: Finding[];
-  evidence_quality?: {
-    evidence_id: string;
-    overall?: string;
-    note?: string;
-  }[];
-  consistency?: { status?: string; explanation?: string };
-  satisfied_evidence?: { type: string; label: string; evidence_ids?: string[]; damage_item_no?: number | null }[];
-  missing_evidence?: { type: string; label: string; reason?: string; damage_item_no?: number | null }[];
-  guidance?: { target: string; instruction: string; damage_item_no?: number | null }[];
+  consistency?: { status?: string; explanation?: string; evidence_ids?: string[] };
+  satisfied_evidence?: { type: PhotoSubject; label: string; evidence_ids?: string[]; damage_item_no?: number | null }[];
+  missing_evidence?: { type: PhotoSubject; label: string; reason?: string; damage_item_no?: number | null }[];
+  guidance?: { target: PhotoSubject; instruction: string; damage_item_no?: number | null }[];
   farmer_message?: string;
-  recheck_recommended?: boolean;
+  review_items?: { item: string; reason?: string; evidence_ids?: string[]; damage_item_no?: number | null }[];
 };
 
 export type TemporalResult = {

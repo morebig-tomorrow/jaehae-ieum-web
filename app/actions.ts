@@ -230,6 +230,41 @@ export async function addEvidence(reportId: number, _prev: FormState, formData: 
   return undefined;
 }
 
+export async function replaceReportPhoto(
+  reportId: number, evidenceId: number, _prev: FormState, formData: FormData,
+): Promise<FormState> {
+  const file = formData.get("photo");
+  const key = text(formData, "revision");
+  if (!(file instanceof File) || !["image/jpeg", "image/png"].includes(file.type)
+      || file.size === 0 || file.size > 10 * 1024 * 1024 || !key || !/^[0-9a-f]{32}$/i.test(key)) {
+    return { error: "JPEG 또는 PNG 사진을 10MB 이하로 골라 주세요." };
+  }
+  let stage = "신고 초안을 불러오지 못했어요.";
+  try {
+    const { report, initialObservation } = await api.report(reportId);
+    const previous = initialObservation.evidences.find(({ id }) => id === evidenceId);
+    if (report.farmerId !== DEMO_FARMER_ID || report.status !== "DRAFT" || !previous) {
+      // 교체는 됐는데 응답만 놓친 경우가 있어, 화면을 지금 상태로 다시 그린다.
+      revalidatePath("/", "layout");
+      return { error: "이 사진은 바꿀 수 없어요. 신고 초안을 다시 확인해 주세요." };
+    }
+    stage = "새 사진을 올리지 못했어요.";
+    const replacement = await api.uploadEvidence(file, previous.subject, `retake:${reportId}:${evidenceId}:${key}`,
+      previous.damageItemNo == null ? undefined : String(previous.damageItemNo));
+    stage = "새 사진으로 바꾸지 못했어요.";
+    await api.updateReport(reportId, {
+      evidenceIds: [replacement.id],
+      replacedEvidenceIds: [evidenceId],
+    });
+  } catch (error) {
+    return { error: `${stage} ${failure(error)?.error}` };
+  }
+  // 재검토가 실패해도 교체는 유지된다. 화면이 검토하지 않은 사진과 다시 검토 버튼을 보여준다.
+  await tryReview(reportId);
+  revalidatePath("/", "layout");
+  return undefined;
+}
+
 export async function reviewReport(reportId: number): Promise<FormState> {
   try {
     await api.reviewReport(reportId);
@@ -361,24 +396,8 @@ export async function addObservation(reportId: number, _prev: FormState, formDat
   } catch (error) {
     return failure(error, formData);
   }
-  // 이전 사진과의 비교도 신고를 막지 않는다. 실패하면 상세 화면에서 다시 요청할 수 있다.
-  try {
-    await api.analyzeObservation(observationId);
-  } catch {
-    // 결과는 타임라인에 FAILED로 남는다.
-  }
   revalidatePath("/", "layout");
   redirect(`/reports/${reportId}/observations/${observationId}/saved`);
-}
-
-export async function analyzeObservation(observationId: number): Promise<FormState> {
-  try {
-    await api.analyzeObservation(observationId);
-  } catch (error) {
-    return failure(error);
-  }
-  revalidatePath("/", "layout");
-  return undefined;
 }
 
 export async function advanceClock(_prev: FormState, formData: FormData): Promise<FormState> {
