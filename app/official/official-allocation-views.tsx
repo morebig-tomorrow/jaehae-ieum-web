@@ -6,7 +6,10 @@ import { JejuDamageMap, type MapCase } from "./jeju-damage-map";
 import {
   MAP_REGION_NAMES,
   REASSIGN_REASONS,
+  TEAM_SURVEY_LIMIT_MINUTES,
+  UNASSIGNED_TEAM_ID,
   assignCasesToTeams,
+  teamMinutes,
   type AllocationOverrideMap,
   type OfficialCaseRow,
   type OfficialView,
@@ -268,6 +271,9 @@ export function AllocationOverviewView({
                     >
                       {items.length}농가
                     </span>
+                    <span className="text-[12px] font-semibold tabular-nums text-[#64748B]">
+                      {teamMinutes(items)}/{TEAM_SURVEY_LIMIT_MINUTES}분
+                    </span>
                     <button
                       type="button"
                       onClick={() => onOpenTeamEdit(team.id)}
@@ -342,8 +348,13 @@ export function AllocationEditView({
     () => assignCasesToTeams(cases, teamSlots, allocation, overrides),
     [cases, teamSlots, allocation, overrides],
   );
-  const activeTeam = teamSlots.find((t) => t.id === selectedTeamId) ?? teamSlots[0];
-  const teamEntries = byTeam.get(activeTeam?.id ?? 1) ?? [];
+  const unassignedEntries = byTeam.get(UNASSIGNED_TEAM_ID) ?? [];
+  const showingUnassigned = selectedTeamId === UNASSIGNED_TEAM_ID;
+  const activeTeam = showingUnassigned
+    ? undefined
+    : (teamSlots.find((t) => t.id === selectedTeamId) ?? teamSlots[0]);
+  const teamEntries = byTeam.get(showingUnassigned ? UNASSIGNED_TEAM_ID : (activeTeam?.id ?? 1)) ?? [];
+  const minutesOf = (teamId: number) => teamMinutes(byTeam.get(teamId) ?? []);
 
   const [selectedReportNumber, setSelectedReportNumber] = useState<string>(
     teamEntries[0]?.row.reportNumber ?? "",
@@ -372,7 +383,14 @@ export function AllocationEditView({
     setSavedNotice(null);
   };
 
-  const totalTeamMinutes = teamEntries.reduce((sum, e) => sum + e.row.estimatedMinutes, 0);
+  const totalTeamMinutes = teamMinutes(teamEntries);
+  // 선택한 농가를 옮겼을 때 그 팀의 조사시간 합계. 지금 팀이면 그대로다.
+  const minutesAfterMove = (teamId: number) =>
+    selectedEntry == null || selectedEntry.assignedTeamId === teamId
+      ? minutesOf(teamId)
+      : minutesOf(teamId) + selectedEntry.row.estimatedMinutes;
+  const canMoveTo = (teamId: number) => minutesAfterMove(teamId) <= TEAM_SURVEY_LIMIT_MINUTES;
+  const targetFits = canMoveTo(targetTeamId);
 
   return (
     <div className="space-y-5">
@@ -386,6 +404,7 @@ export function AllocationEditView({
         </h1>
         <p className="mt-1 text-[14px] text-[#58616A]">
           팀별 방문 농가 목록을 확인하고, 동선이나 조사 시간에 따라 배정 팀을 조정한 뒤 승인 전 검토로 반영합니다.
+          팀마다 예상 조사시간은 {TEAM_SURVEY_LIMIT_MINUTES}분 이내로 편성합니다.
         </p>
       </div>
 
@@ -410,10 +429,27 @@ export function AllocationEditView({
                 style={{ backgroundColor: team.color }}
               />
               {team.name}
-              <span className="text-[12px] font-semibold opacity-80">({count})</span>
+              <span className="text-[12px] font-semibold opacity-80">
+                ({count} · {minutesOf(team.id)}분)
+              </span>
             </button>
           );
         })}
+        {unassignedEntries.length > 0 && (
+          <button
+            type="button"
+            onClick={() => handleSelectTeam(UNASSIGNED_TEAM_ID)}
+            className={`inline-flex h-10 cursor-pointer items-center gap-2 rounded-full border px-4 text-[13px] font-bold transition ${
+              showingUnassigned
+                ? "border-[#DC2626] bg-[#FEF2F2] text-[#B91C1C]"
+                : "border-[#FECACA] bg-white text-[#B91C1C] hover:border-[#F87171]"
+            }`}
+          >
+            <span className="h-2.5 w-2.5 rounded-full bg-[#DC2626]" />
+            미배정
+            <span className="text-[12px] font-semibold opacity-80">({unassignedEntries.length})</span>
+          </button>
+        )}
       </div>
 
       {/* 2-Column Split */}
@@ -423,15 +459,31 @@ export function AllocationEditView({
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="text-[16px] font-bold text-[#1E2124]">
-                {activeTeam?.name} · {activeTeam?.villageLabel}
+                {showingUnassigned ? "미배정 농가" : `${activeTeam?.name} · ${activeTeam?.villageLabel}`}
               </h2>
               <p className="text-[12px] text-[#64748B]">
-                담당 공무원 {activeTeam?.officerCount}명 · {activeTeam?.officerNames}
+                {showingUnassigned
+                  ? `모든 팀이 예상 조사시간 ${TEAM_SURVEY_LIMIT_MINUTES}분을 채워 넣지 못한 농가입니다. 다음 날로 이월하거나 시간이 남는 팀으로 옮기세요.`
+                  : `담당 공무원 ${activeTeam?.officerCount}명 · ${activeTeam?.officerNames}`}
               </p>
             </div>
-            <span className="text-[13px] font-bold text-[#1D4ED8]">
-              {teamEntries.length}농가 · 확인된 조사 시간 {totalTeamMinutes}분
-            </span>
+            {showingUnassigned ? (
+              <span className="text-[13px] font-bold text-[#B91C1C]">
+                {teamEntries.length}농가 · 조사 {totalTeamMinutes}분
+              </span>
+            ) : (
+              <div className="min-w-[180px] text-right">
+                <span className="text-[13px] font-bold text-[#1D4ED8]">
+                  {teamEntries.length}농가 · 예상 조사 {totalTeamMinutes}분 / {TEAM_SURVEY_LIMIT_MINUTES}분
+                </span>
+                <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-[#E5E9F0]">
+                  <div
+                    className="h-full rounded-full bg-[#256EF4]"
+                    style={{ width: `${Math.min(100, Math.round((totalTeamMinutes / TEAM_SURVEY_LIMIT_MINUTES) * 100))}%` }}
+                  />
+                </div>
+              </div>
+            )}
           </div>
 
           <div className="overflow-x-auto rounded-lg border border-[#E5E9F0]">
@@ -475,7 +527,11 @@ export function AllocationEditView({
                           {entry.row.estimatedMinutes}분
                         </td>
                         <td className="px-3.5 py-3">
-                          {entry.overridden ? (
+                          {entry.assignedTeamId === UNASSIGNED_TEAM_ID ? (
+                            <span className="inline-flex rounded bg-[#FEF2F2] px-2 py-0.5 text-[11px] font-bold text-[#B91C1C]">
+                              미배정
+                            </span>
+                          ) : entry.overridden ? (
                             <span className="inline-flex rounded bg-[#EFF6FF] px-2 py-0.5 text-[11px] font-bold text-[#1D4ED8]">
                               팀 변경됨
                             </span>
@@ -536,7 +592,7 @@ export function AllocationEditView({
                 <div className="flex justify-between gap-3">
                   <dt className="text-[#64748B]">현재 배정</dt>
                   <dd className="text-right font-bold text-[#1D4ED8]">
-                    {teamSlots.find((t) => t.id === selectedEntry.assignedTeamId)?.name ?? "조사 1팀"}
+                    {teamSlots.find((t) => t.id === selectedEntry.assignedTeamId)?.name ?? "미배정"}
                   </dd>
                 </div>
                 <div className="flex justify-between gap-3">
@@ -550,21 +606,29 @@ export function AllocationEditView({
                 <div className="mt-2 grid grid-cols-5 gap-1.5">
                   {teamSlots.map((team) => {
                     const active = targetTeamId === team.id;
+                    const fits = canMoveTo(team.id);
                     return (
                       <button
                         key={team.id}
                         type="button"
+                        disabled={!fits}
+                        title={fits ? undefined : `옮기면 ${minutesAfterMove(team.id)}분이 되어 ${TEAM_SURVEY_LIMIT_MINUTES}분을 넘어요`}
                         onClick={() => {
                           setTargetTeamId(team.id);
                           setSavedNotice(null);
                         }}
-                        className={`h-9 cursor-pointer rounded-lg border text-[12px] font-bold transition ${
-                          active
-                            ? "border-[#256EF4] bg-[#256EF4] text-white"
-                            : "border-[#CBD5E1] bg-white text-[#334155] hover:border-[#256EF4]"
+                        className={`flex h-12 flex-col items-center justify-center rounded-lg border text-[12px] font-bold transition ${
+                          !fits
+                            ? "cursor-not-allowed border-[#E5E9F0] bg-[#F8FAFC] text-[#A0AEC0]"
+                            : active
+                              ? "cursor-pointer border-[#256EF4] bg-[#256EF4] text-white"
+                              : "cursor-pointer border-[#CBD5E1] bg-white text-[#334155] hover:border-[#256EF4]"
                         }`}
                       >
                         {team.shortName}
+                        <span className="text-[10px] font-semibold opacity-80">
+                          {fits ? `${TEAM_SURVEY_LIMIT_MINUTES - minutesOf(team.id)}분 남음` : "시간 초과"}
+                        </span>
                       </button>
                     );
                   })}
@@ -594,6 +658,14 @@ export function AllocationEditView({
                 </div>
               </div>
 
+              <p
+                className={`mt-2 text-[12px] font-semibold ${targetFits ? "text-[#475569]" : "text-[#B91C1C]"}`}
+              >
+                {teamSlots.find((t) => t.id === targetTeamId)?.name ?? "선택한 팀"} 예상 조사{" "}
+                {minutesAfterMove(targetTeamId)}분 / {TEAM_SURVEY_LIMIT_MINUTES}분
+                {targetFits ? "" : " · 시간이 넘어 옮길 수 없어요"}
+              </p>
+
               {savedNotice && (
                 <div className="mt-3 rounded-lg border border-[#BBF7D0] bg-[#F0FDF4] px-3 py-2 text-[12px] font-semibold text-[#15803D]">
                   {savedNotice}
@@ -614,6 +686,7 @@ export function AllocationEditView({
                 </button>
                 <button
                   type="button"
+                  disabled={!targetFits || targetTeamId === UNASSIGNED_TEAM_ID}
                   onClick={() => {
                     onSaveOverride(
                       selectedEntry.row.reportNumber,
@@ -625,7 +698,7 @@ export function AllocationEditView({
                       teamSlots.find((t) => t.id === targetTeamId)?.name ?? `${targetTeamId}팀`;
                     setSavedNotice(`${nextTeamName} 배정 변경을 검토안에 반영했습니다.`);
                   }}
-                  className="h-10 cursor-pointer rounded-lg bg-[#256EF4] text-[13px] font-bold text-white hover:bg-[#1D56C8]"
+                  className="h-10 cursor-pointer rounded-lg bg-[#256EF4] text-[13px] font-bold text-white hover:bg-[#1D56C8] disabled:cursor-not-allowed disabled:bg-[#CBD5E1]"
                 >
                   검토안에 반영
                 </button>
@@ -695,7 +768,7 @@ export function AllocationReviewOrDoneView({
     1,
     cases.filter((c) => c.status === "INSPECTED" || c.status === "CONFIRMED").length,
   );
-  const unassignedCount = allocation?.unassignedReportIds.length ?? 0;
+  const unassignedCount = (byTeam.get(UNASSIGNED_TEAM_ID) ?? []).length;
 
   const regionSummary = MAP_REGION_NAMES.map(
     (region) =>
@@ -827,7 +900,7 @@ export function AllocationReviewOrDoneView({
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
         {teamSlots.map((team) => {
           const items = byTeam.get(team.id) ?? [];
-          const minutes = items.reduce((s, e) => s + e.row.estimatedMinutes, 0);
+          const minutes = teamMinutes(items);
           const sampleNames = items
             .slice(0, 2)
             .map((e) => `${e.row.farmerName} (${e.row.reportNumber.slice(-4)})`)
@@ -884,7 +957,7 @@ export function AllocationReviewOrDoneView({
                   {hasCompleted ? "조사 완료" : "상세 확인"}: {sampleNames || "배정 대기"}
                 </div>
                 <div className="mt-0.5 text-[#64748B]">
-                  확인된 조사 시간 {minutes}분
+                  예상 조사 {minutes}분 / {TEAM_SURVEY_LIMIT_MINUTES}분
                 </div>
               </div>
             </div>
@@ -930,7 +1003,13 @@ export function AllocationReviewOrDoneView({
                   <li className="flex items-start gap-2">
                     <CheckCircleIcon color="#16A34A" size={16} />
                     <span>
-                      배정 농가 수 합계 {totalAssigned}건 · 미배정 {unassignedCount}건
+                      배정 농가 수 합계 {totalAssigned - unassignedCount}건 · 미배정 {unassignedCount}건
+                    </span>
+                  </li>
+                  <li className="flex items-start gap-2">
+                    <CheckCircleIcon color="#16A34A" size={16} />
+                    <span>
+                      팀마다 예상 조사시간 {TEAM_SURVEY_LIMIT_MINUTES}분 이내
                     </span>
                   </li>
                   <li className="flex items-start gap-2">

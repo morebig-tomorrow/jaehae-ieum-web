@@ -361,21 +361,39 @@ export function buildOfficialCases(
   });
 }
 
+/** 팀 하나가 하루에 맡는 예상 조사시간 상한(분). 이동시간은 넣지 않은 조사시간 합계다. */
+export const TEAM_SURVEY_LIMIT_MINUTES = 360;
+
+/** 조사시간 상한 때문에 어느 팀에도 넣지 못한 농가를 담는 자리. */
+export const UNASSIGNED_TEAM_ID = 0;
+
+export type TeamAssignmentEntry = {
+  row: OfficialCaseRow;
+  baseTeamId: number;
+  assignedTeamId: number;
+  reason: string;
+  overridden: boolean;
+};
+
+export function teamMinutes(entries: TeamAssignmentEntry[]) {
+  return entries.reduce((sum, e) => sum + e.row.estimatedMinutes, 0);
+}
+
 /**
  * 실시간 신고 목록과 백엔드 배치안(있을 경우) + 담당자 수정 오버라이드를 결합해
- * 팀별 배정 농가 목록을 만든다.
+ * 팀별 배정 농가 목록을 만든다. 팀마다 예상 조사시간 합계가
+ * TEAM_SURVEY_LIMIT_MINUTES를 넘지 않게 채우고, 어디에도 들어가지 않는 농가는
+ * UNASSIGNED_TEAM_ID 목록에 둔다.
  */
 export function assignCasesToTeams(
   cases: OfficialCaseRow[],
   teams: TeamSlotMeta[],
   allocation: Allocation | null,
   overrides: AllocationOverrideMap,
-): Map<number, { row: OfficialCaseRow; baseTeamId: number; assignedTeamId: number; reason: string; overridden: boolean }[]> {
-  const map = new Map<
-    number,
-    { row: OfficialCaseRow; baseTeamId: number; assignedTeamId: number; reason: string; overridden: boolean }[]
-  >();
+): Map<number, TeamAssignmentEntry[]> {
+  const map = new Map<number, TeamAssignmentEntry[]>();
   for (const t of teams) map.set(t.id, []);
+  map.set(UNASSIGNED_TEAM_ID, []);
   if (teams.length === 0) return map;
 
   const allocByReport = new Map<number, number>();
@@ -385,33 +403,72 @@ export function assignCasesToTeams(
     }
   }
 
-  const regionCounters: Record<string, number> = {};
+  const load = new Map<number, number>(teams.map((t) => [t.id, 0]));
+  const fits = (teamId: number, minutes: number) =>
+    (load.get(teamId) ?? 0) + minutes <= TEAM_SURVEY_LIMIT_MINUTES;
+  const place = (entry: TeamAssignmentEntry) => {
+    map.get(entry.assignedTeamId)?.push(entry);
+    if (entry.assignedTeamId !== UNASSIGNED_TEAM_ID) {
+      load.set(entry.assignedTeamId, (load.get(entry.assignedTeamId) ?? 0) + entry.row.estimatedMinutes);
+    }
+  };
+  const regionTeams = (region: string) => {
+    const matching = teams.filter((t) => t.region === region || t.permittedRegions.includes(region));
+    return matching.length > 0 ? matching : teams;
+  };
 
-  for (const row of cases) {
+  // 기본 팀: 백엔드 배치안이 있으면 그 팀, 없으면 권역 안에서 차례로 돌린다.
+  const regionCounters: Record<string, number> = {};
+  const withBase = cases.map((row) => {
     let baseTeamId = row.liveId != null ? allocByReport.get(row.liveId) : undefined;
-    if (baseTeamId == null || !map.has(baseTeamId)) {
-      const matching = teams.filter((t) => t.region === row.region || t.permittedRegions.includes(row.region));
-      const pool = matching.length > 0 ? matching : teams;
+    if (baseTeamId == null || !map.has(baseTeamId) || baseTeamId === UNASSIGNED_TEAM_ID) {
+      const pool = regionTeams(row.region);
       const idx = regionCounters[row.region] ?? 0;
       regionCounters[row.region] = idx + 1;
       baseTeamId = pool[idx % pool.length].id;
     }
+    return { row, baseTeamId };
+  });
 
-    const override = overrides[row.reportNumber];
-    const assignedTeamId = override && map.has(override.toTeamId) ? override.toTeamId : baseTeamId;
-    const reason = override
-      ? override.reason
-      : row.status === "INSPECTED" || row.status === "CONFIRMED"
-        ? "현장조사 완료 · 권역 담당 배치"
-        : `${row.region} 리(마을) 밀집 구역 균등 배치`;
+  // 담당자가 직접 옮긴 농가를 먼저 넣는다. 화면에서 상한을 넘는 변경은 막는다.
+  const rest: typeof withBase = [];
+  for (const item of withBase) {
+    const override = overrides[item.row.reportNumber];
+    if (override && map.has(override.toTeamId) && override.toTeamId !== UNASSIGNED_TEAM_ID) {
+      place({
+        ...item,
+        assignedTeamId: override.toTeamId,
+        reason: override.reason,
+        overridden: override.toTeamId !== item.baseTeamId,
+      });
+    } else {
+      rest.push(item);
+    }
+  }
 
-    map.get(assignedTeamId)?.push({
-      row,
-      baseTeamId,
-      assignedTeamId,
-      reason,
-      overridden: Boolean(override && override.toTeamId !== baseTeamId),
-    });
+  for (const { row, baseTeamId } of rest) {
+    const minutes = row.estimatedMinutes;
+    const done = row.status === "INSPECTED" || row.status === "CONFIRMED";
+    let assignedTeamId = baseTeamId;
+    let reason = done ? "현장조사 완료 · 권역 담당 배치" : `${row.region} 리(마을) 밀집 구역 균등 배치`;
+
+    if (!fits(baseTeamId, minutes)) {
+      const byLoad = (a: TeamSlotMeta, b: TeamSlotMeta) => (load.get(a.id) ?? 0) - (load.get(b.id) ?? 0);
+      const sameRegion = regionTeams(row.region).filter((t) => fits(t.id, minutes)).toSorted(byLoad)[0];
+      const anyTeam = teams.filter((t) => fits(t.id, minutes)).toSorted(byLoad)[0];
+      if (sameRegion) {
+        assignedTeamId = sameRegion.id;
+        reason = `기본 팀 조사시간 ${TEAM_SURVEY_LIMIT_MINUTES}분 초과 · 같은 권역 팀으로 조정`;
+      } else if (anyTeam) {
+        assignedTeamId = anyTeam.id;
+        reason = `권역 팀 조사시간 ${TEAM_SURVEY_LIMIT_MINUTES}분 초과 · 다른 권역 팀 지원`;
+      } else {
+        assignedTeamId = UNASSIGNED_TEAM_ID;
+        reason = `모든 팀이 조사시간 ${TEAM_SURVEY_LIMIT_MINUTES}분을 채워 미배정`;
+      }
+    }
+
+    place({ row, baseTeamId, assignedTeamId, reason, overridden: false });
   }
 
   return map;
