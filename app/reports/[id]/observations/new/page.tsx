@@ -27,10 +27,10 @@ async function NewObservation({
         borderless
         farmerNavActive="schedule"
       />
-      <div className="farmer-home-surface">
+      <div className="farmer-home-surface farmer-plain with-fixed-actions">
         <main className="farmer-width farmer-responsive-width farmer-main farmer-responsive-main form-main">
           <div className="farmer-home-grid space-y-4 lg:space-y-0">
-            <section className="farmer-page-card">
+            <section className="farmer-page-card farmer-card-mobile-plain">
               <div>
                 <h1 className="screen-title">오늘 달라진 점을 남겨요</h1>
                 <p className="support-text">
@@ -42,6 +42,7 @@ async function NewObservation({
               <ObservationForm
                 action={addObservation.bind(null, report.id)}
                 disasterType={disaster?.disasterType}
+                damageItems={report.damageItems}
                 defaultObservedAt={toLocalInput(clock.now)}
                 idempotencyKey={crypto.randomUUID()}
                 initialArea={

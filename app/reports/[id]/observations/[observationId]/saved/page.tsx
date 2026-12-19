@@ -30,16 +30,16 @@ async function SavedObservation({ params }: Pick<SavedPageProps, "params">) {
         borderless
         farmerNavActive="schedule"
       />
-      <div className="farmer-home-surface">
+      <div className="farmer-home-surface farmer-plain with-fixed-actions">
         <main className="farmer-width farmer-responsive-width farmer-main farmer-responsive-main">
           <div className="mx-auto w-full max-w-[540px]">
-            <section className="farmer-page-card">
+            <section className="farmer-page-card farmer-card-mobile-plain">
               <FigmaIcon name="2d-check-complete" size={48} />
               <div>
                 <h1 className="screen-title">추가 기록을 남겼어요</h1>
                 <p className="support-text">
-                  {formatShortDate(report.reportedAt)} 원본 신고와{" "}
-                  {formatShortDate(observation.observedAt)} 추가 기록이 하나의 신고번호로 연결됐어요.
+                  {formatShortDate(report.reportedAt)} 신고에 {formatShortDate(observation.observedAt)} 기록을
+                  연결했어요.
                 </p>
               </div>
 
@@ -50,12 +50,12 @@ async function SavedObservation({ params }: Pick<SavedPageProps, "params">) {
                     <dd>{report.reportNumber ?? `#${report.id}`}</dd>
                   </div>
                   <div>
-                    <dt>누적 추정 면적</dt>
+                    <dt>농민 추정 면적</dt>
                     <dd>{formatArea(observation.estimatedDamageAreaM2)}</dd>
                   </div>
                   <div>
-                    <dt>첨부 사진</dt>
-                    <dd>총 {observation.evidences.length}장</dd>
+                    <dt>추가 사진</dt>
+                    <dd>{observation.evidences.length}장</dd>
                   </div>
                 </dl>
               </div>
@@ -68,7 +68,7 @@ async function SavedObservation({ params }: Pick<SavedPageProps, "params">) {
                 <p>관찰 기록으로 보관됐어요. 공식 보완 접수는 관할 담당자가 확인합니다.</p>
               </div>
 
-              <div className="mt-2 space-y-2">
+              <div className="fixed-actions">
                 <Link className="design-button primary" href={`/reports/${report.id}`}>
                   날짜별 기록 보기
                 </Link>

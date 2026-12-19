@@ -7,9 +7,12 @@ import { FigmaIcon } from "./figma-icon";
 export function ReportList({
   reports,
   statusTone = "orange",
+  disasterName,
 }: {
   reports: Report[];
   statusTone?: "orange" | "green";
+  /** 내 신고 화면(Figma 12)은 "12월 7일 · 우박 피해"처럼 재해 이름을 함께 쓴다. */
+  disasterName?: string;
 }) {
   if (!reports.length) {
     return (
@@ -32,12 +35,13 @@ export function ReportList({
               ? "보완 자료 검토 대기"
               : "자료 검토 대기 · 조사 배정별로 안내"
             : STATUS_LABEL[report.status];
-        const dateLine = [
-          report.reportNumber ? `신고번호 ${report.reportNumber}` : null,
-          `${formatShortDate(report.reportedAt ?? report.createdAt)} 최초 신고`,
-        ]
-          .filter(Boolean)
-          .join(" · ");
+        const date = formatShortDate(report.reportedAt ?? report.createdAt);
+        const dateLine =
+          report.status === "DRAFT"
+            ? `${date} 작성 시작`
+            : disasterName
+              ? `${date} · ${disasterName} 피해`
+              : `${date} 최초 신고`;
 
         return (
           <li key={report.id}>
@@ -47,16 +51,13 @@ export function ReportList({
                 <img src="/figma/citrus-stone.png" alt="" />
               </span>
               <span className="report-row-copy">
-                <strong>
-                  {title}
-                  {report.cropType?.includes("감귤") ? ` · ${report.cropType}` : ""}
-                </strong>
+                <strong>{title}</strong>
                 <span>{dateLine}</span>
                 <span className={statusTone === "green" ? "report-row-status green" : "report-row-status"}>
                   {statusText}
                 </span>
               </span>
-              <FigmaIcon name="icon-chevron-muted" darkName="chevron-dark" size={20} />
+              <FigmaIcon name="icon-chevron-muted" size={20} />
             </Link>
           </li>
         );

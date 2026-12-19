@@ -10,7 +10,7 @@ export function Findings({ findings, labels }: { findings: Finding[] | undefined
       {findings.map((f, i) => (
         <li key={i} className="rounded-xl bg-stone-50 px-3 py-2 text-sm">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="font-medium">{f.phenomenon}</span>
+            <span className="font-medium">{f.damage_item_no != null && `${f.damage_item_no}번 항목 · `}{f.phenomenon}</span>
             {f.certainty && <Badge tone={f.certainty === "OBSERVED" ? "green" : "amber"}>{CERTAINTY_LABEL[f.certainty]}</Badge>}
             {f.source === "FARMER_REPORT" && <Badge>농민 신고</Badge>}
           </div>

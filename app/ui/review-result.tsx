@@ -1,10 +1,10 @@
 import type { ReactNode } from "react";
 
-import type { Analysis, ReviewResult } from "../lib/types";
+import type { Analysis, DamageItem, ReviewResult } from "../lib/types";
+import { AiInlineProgress } from "./ai-progress-overlay";
 import { type PhotoLabels, photoNames } from "./evidence-grid";
 import { FigmaIcon } from "./figma-icon";
 import { Findings } from "./findings";
-import { MockBadge, Notice } from "./parts";
 
 /** 받침 유무에 맞는 조사. "상처" -> "가", "전경" -> "이". */
 function particle(word: string, withFinal: string, withoutFinal: string) {
@@ -15,7 +15,7 @@ function particle(word: string, withFinal: string, withoutFinal: string) {
 
 /** 사진 사전검토 화면의 제목. Figma 88:384 "과실 상처가 보여요", 88:428 "밭 전경을 확인했어요". */
 export function reviewHeadline(analysis: Analysis | null) {
-  if (!analysis || analysis.status !== "COMPLETED" || !analysis.result) return "첨부한 사진을 확인해요";
+  if (!analysis || analysis.status !== "COMPLETED" || analysis.source !== "LIVE" || !analysis.result) return "첨부한 사진을 확인해요";
   const result = analysis.result as ReviewResult;
   if (!result.missing_evidence?.length) {
     const label = result.satisfied_evidence?.at(-1)?.label;
@@ -29,8 +29,16 @@ export function reviewHeadline(analysis: Analysis | null) {
  * 최초 신고 사진 사전검토 단계 (Figma 88:384, 88:428).
  * 부족한 사진이 있으면 노란 안내와 사진 추가를, 없으면 초록 카드와 현장 확인 안내를 보여준다.
  */
-export function ReviewStepView({ analysis, addPhoto }: { analysis: Analysis | null; addPhoto?: ReactNode }) {
-  if (!analysis || analysis.status === "FAILED") {
+export function ReviewStepView({
+  analysis,
+  addPhoto,
+  damageItems,
+}: {
+  analysis: Analysis | null;
+  addPhoto?: ReactNode;
+  damageItems?: DamageItem[];
+}) {
+  if (!analysis || analysis.status === "FAILED" || analysis.source !== "LIVE") {
     return (
       <div className="callout-amber">
         <div className="callout-amber-title">
@@ -46,8 +54,13 @@ export function ReviewStepView({ analysis, addPhoto }: { analysis: Analysis | nu
       </div>
     );
   }
-  if (analysis.status !== "COMPLETED" || !analysis.result) {
-    return <Notice tone="blue">AI가 사진을 검토하는 중입니다.</Notice>;
+  if (analysis.status !== "COMPLETED" || analysis.source !== "LIVE" || !analysis.result) {
+    return (
+      <AiInlineProgress
+        title="AI가 사진을 살펴보고 있어요"
+        sub="피해 흔적과 추가로 필요한 사진이 있는지 확인하고 있어요"
+      />
+    );
   }
   const result = analysis.result as ReviewResult;
   const missing = result.missing_evidence ?? [];
@@ -55,7 +68,6 @@ export function ReviewStepView({ analysis, addPhoto }: { analysis: Analysis | nu
 
   return (
     <>
-      <MockBadge source={analysis.source} />
 
       <div className={missing.length ? "review-card" : "review-card success"}>
         <div className="review-card-title">
@@ -76,11 +88,15 @@ export function ReviewStepView({ analysis, addPhoto }: { analysis: Analysis | nu
 
       {missing.length > 0 ? (
         missing.map((item) => {
-          const guide = result.guidance?.find((g) => g.target === item.type);
+          const guide = result.guidance?.find(
+            (g) => g.target === item.type && (g.damage_item_no ?? null) === (item.damage_item_no ?? null),
+          );
+          const facility = damageItems?.find((entry) => entry.itemNo === item.damage_item_no)?.facilityName;
           return (
-            <div key={item.type} className="review-card warn">
+            <div key={`${item.damage_item_no ?? "all"}:${item.type}`} className="review-card warn">
               <div className="review-card-title">
                 <FigmaIcon name="2d-notice-warn" size={28} />
+                {item.damage_item_no != null && `${item.damage_item_no}. ${facility ?? "피해 항목"} · `}
                 {item.label}
                 {particle(item.label, "이", "가")} 있나요?
               </div>
@@ -108,7 +124,7 @@ export function ReviewStepView({ analysis, addPhoto }: { analysis: Analysis | nu
 
 /** 최초 신고의 AI 사진 검토 결과. Figma 88:384 / 88:428 카드 구조에 맞춰 표시한다. */
 export function ReviewResultView({ analysis, labels }: { analysis: Analysis; labels: PhotoLabels }) {
-  if (analysis.status === "FAILED") {
+  if (analysis.status === "FAILED" || analysis.source !== "LIVE") {
     return (
       <div className="callout-amber">
         <div className="callout-amber-title">
@@ -124,14 +140,18 @@ export function ReviewResultView({ analysis, labels }: { analysis: Analysis; lab
       </div>
     );
   }
-  if (analysis.status !== "COMPLETED" || !analysis.result) {
-    return <Notice tone="blue">AI가 사진을 검토하는 중입니다.</Notice>;
+  if (analysis.status !== "COMPLETED" || analysis.source !== "LIVE" || !analysis.result) {
+    return (
+      <AiInlineProgress
+        title="AI가 사진을 살펴보고 있어요"
+        sub="피해 흔적과 추가로 필요한 사진이 있는지 확인하고 있어요"
+      />
+    );
   }
   const result = analysis.result as ReviewResult;
 
   return (
     <div className="space-y-3">
-      <MockBadge source={analysis.source} />
 
       <div className="callout-neutral">
         <div className="callout-neutral-title">
@@ -152,10 +172,10 @@ export function ReviewResultView({ analysis, labels }: { analysis: Analysis; lab
           </div>
           <ul className="mt-1 space-y-2">
             {result.missing_evidence.map((m) => {
-              const guide = result.guidance?.find((g) => g.target === m.type);
+              const guide = result.guidance?.find((g) => g.target === m.type && (g.damage_item_no ?? null) === (m.damage_item_no ?? null));
               return (
-                <li key={m.type} className="rounded-xl bg-[var(--surface)]/80 px-3 py-2 text-xs">
-                  <p className="font-bold text-[var(--foreground)]">{m.label}</p>
+                <li key={`${m.damage_item_no ?? "all"}:${m.type}`} className="rounded-xl bg-[var(--surface)]/80 px-3 py-2 text-xs">
+                  <p className="font-bold text-[var(--foreground)]">{m.damage_item_no != null && `${m.damage_item_no}번 피해 항목 · `}{m.label}</p>
                   {m.reason && <p className="mt-0.5 text-[var(--muted)]">{m.reason}</p>}
                   {guide && <p className="mt-1 font-medium text-[var(--active)]">안내: {guide.instruction}</p>}
                 </li>

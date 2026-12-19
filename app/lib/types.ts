@@ -29,6 +29,17 @@ export type Disaster = {
   reportingDeadline: string;
 };
 
+export type DamageQuantity = { value: number | null; unit: string | null };
+
+export type DamageItem = {
+  itemNo: number;
+  facilityName: string;
+  totalAreaM2: number | null;
+  reportedQuantity: DamageQuantity | null;
+};
+
+export type ItemEstimate = { itemNo: number; reportedQuantity: DamageQuantity };
+
 export type Report = {
   id: number;
   reportNumber: string | null;
@@ -39,6 +50,7 @@ export type Report = {
   cropType: string | null;
   cultivationAreaM2: number | null;
   initialDamageAreaM2: number | null;
+  damageItems?: DamageItem[];
   reportedAt: string | null;
   status: ReportStatus;
   monitoringStatus: string;
@@ -56,6 +68,7 @@ export type Evidence = {
   uploadedAt: string;
   source: "FARMER" | "INSPECTOR";
   subject: PhotoSubject;
+  damageItemNo?: number | null;
 };
 
 export type Observation = {
@@ -67,6 +80,7 @@ export type Observation = {
   description: string | null;
   symptoms: string[];
   estimatedDamageAreaM2: number | null;
+  itemEstimates?: ItemEstimate[];
   afterDeadline: boolean;
   evidences: Evidence[];
 };
@@ -74,6 +88,7 @@ export type Observation = {
 /** AI 결과의 관찰 현상. 사진에서 보이는 것만 담는다. */
 export type Finding = {
   phenomenon: string;
+  damage_item_no?: number | null;
   description?: string;
   certainty?: "OBSERVED" | "SUSPECTED";
   source?: "AI_PHOTO" | "FARMER_REPORT" | "INSPECTOR";
@@ -88,9 +103,9 @@ export type ReviewResult = {
     note?: string;
   }[];
   consistency?: { status?: string; explanation?: string };
-  satisfied_evidence?: { type: string; label: string; evidence_ids?: string[] }[];
-  missing_evidence?: { type: string; label: string; reason?: string }[];
-  guidance?: { target: string; instruction: string }[];
+  satisfied_evidence?: { type: string; label: string; evidence_ids?: string[]; damage_item_no?: number | null }[];
+  missing_evidence?: { type: string; label: string; reason?: string; damage_item_no?: number | null }[];
+  guidance?: { target: string; instruction: string; damage_item_no?: number | null }[];
   farmer_message?: string;
   recheck_recommended?: boolean;
 };
@@ -105,6 +120,13 @@ export type TemporalResult = {
   uncertainty?: string[];
   supplement_recommended?: boolean;
   supplement_reason?: string;
+  area_changes?: {
+    damage_item_no: number;
+    facility_name: string | null;
+    before: DamageQuantity | null;
+    after: DamageQuantity | null;
+    increased: boolean | null;
+  }[];
   area_change?: {
     before_m2: number | null;
     after_m2: number | null;
@@ -119,7 +141,7 @@ export type Analysis = {
   observationId: number;
   agentType: "REVIEW" | "TEMPORAL" | "PLAN" | "DOCUMENT" | "MONITOR";
   status: "PENDING" | "PROCESSING" | "COMPLETED" | "FAILED";
-  source: "MOCK" | "LIVE" | null;
+  source: "LIVE" | null;
   nextAction: string | null;
   result: ReviewResult | TemporalResult | null;
   errorMessage: string | null;

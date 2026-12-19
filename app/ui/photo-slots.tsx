@@ -2,15 +2,19 @@
 
 import { useEffect, useRef, useState } from "react";
 import { SUBJECT_LABEL, SUBJECT_OPTIONS } from "../lib/labels";
-import type { PhotoSubject } from "../lib/types";
+import type { DamageItem, PhotoSubject } from "../lib/types";
 import { FigmaIcon } from "./figma-icon";
 
 export function PhotoSlots({
   defaults,
+  damageItems = [],
   guideText = "과실 가까이, 나무 전체, 밭 전경 순서로 남기면 피해 범위를 확인하기 쉬워요.",
+  required = false,
 }: {
   defaults: PhotoSubject[];
+  damageItems?: DamageItem[];
   guideText?: string;
+  required?: boolean;
 }) {
   const inputs = useRef<(HTMLInputElement | null)[]>([]);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -66,7 +70,14 @@ export function PhotoSlots({
   return (
     <div className="photo-card">
       <header>
-        <strong>피해 사진</strong>
+        <div className="flex items-center gap-2">
+          <strong>피해 사진</strong>
+          {required && (
+            <span className="rounded-full bg-[var(--peach-soft)] px-2 py-0.5 text-[11px] font-bold text-[var(--accent)]">
+              필수 · 1장 이상
+            </span>
+          )}
+        </div>
         <span className="outcome-badge">
           <FigmaIcon name="icon-check-green" size={14} />
           {count}장 첨부됨
@@ -108,12 +119,21 @@ export function PhotoSlots({
               aria-label={`사진 ${index + 1} 촬영 대상`}
               defaultValue={subject}
             >
+              {subject === "UNKNOWN" && <option value="UNKNOWN">{SUBJECT_LABEL.UNKNOWN}</option>}
               {SUBJECT_OPTIONS.map((option) => (
                 <option key={option} value={option}>
                   {SUBJECT_LABEL[option]}
                 </option>
               ))}
             </select>
+            {damageItems.length > 1 && (
+              <select name={`photoDamageItem${index}`} aria-label={`사진 ${index + 1} 피해 항목`}>
+                <option value="">피해 항목 미지정</option>
+                {damageItems.map((item) => (
+                  <option key={item.itemNo} value={item.itemNo}>{item.itemNo}. {item.facilityName}</option>
+                ))}
+              </select>
+            )}
           </div>
         ))}
       </div>

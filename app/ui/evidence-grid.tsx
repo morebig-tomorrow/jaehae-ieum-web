@@ -1,8 +1,9 @@
 import { formatDateTime } from "../lib/format";
 import { SUBJECT_LABEL } from "../lib/labels";
 import type { Evidence } from "../lib/types";
+import { EvidenceImage } from "./evidence-image";
 
-/** 사진 목록. 백엔드 사진 주소는 next.config.ts의 rewrites로 넘긴다. */
+/** 사진 목록. 사진은 신고 API와 같은 백엔드에서 가져온다. */
 export function EvidenceGrid({ evidences }: { evidences: Evidence[] }) {
   if (evidences.length === 0) {
     return <p className="text-sm text-stone-500">올린 사진이 없습니다.</p>;
@@ -11,12 +12,10 @@ export function EvidenceGrid({ evidences }: { evidences: Evidence[] }) {
     <ul className="grid grid-cols-3 gap-2">
       {evidences.map((evidence, i) => (
         <li key={evidence.id} className="overflow-hidden rounded-xl border border-stone-200 bg-stone-50">
-          {/* 업로드한 원본을 그대로 보여준다. 크기 최적화가 필요 없는 시연용이라 img를 쓴다. */}
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={evidence.url} alt={`사진 ${i + 1}: ${SUBJECT_LABEL[evidence.subject]}`} className="aspect-square w-full object-cover" />
+          <EvidenceImage src={evidence.url} alt={`사진 ${i + 1}: ${SUBJECT_LABEL[evidence.subject]}`} />
           <div className="px-2 py-1.5 text-xs">
             <p className="font-medium text-stone-700">사진 {i + 1}</p>
-            <p className="text-stone-500">{SUBJECT_LABEL[evidence.subject]}</p>
+            <p className="text-stone-500">{SUBJECT_LABEL[evidence.subject]}{evidence.damageItemNo != null && ` · 항목 ${evidence.damageItemNo}`}</p>
             <p className="text-stone-400">촬영 {formatDateTime(evidence.capturedAt)}</p>
           </div>
         </li>

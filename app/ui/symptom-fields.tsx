@@ -73,7 +73,7 @@ export function SymptomFields({
       <input
         name="otherSymptoms"
         defaultValue={other}
-        placeholder="다른 증상이 있으면 적어 주세요 (쉼표로 구분)"
+        placeholder="다른 증상을 적어 주세요 (쉼표로 구분)"
         className={inputClass}
       />
     </fieldset>

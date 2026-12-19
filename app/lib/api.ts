@@ -1,5 +1,7 @@
 import "server-only";
 
+import type { GuidedPhotoSubject, PhotoCheck } from "./photo-check";
+
 import type {
   Allocation,
   Supplement,
@@ -93,11 +95,22 @@ export const api = {
   analyzeObservation: (observationId: number) =>
     request<Analysis>(`/observations/${observationId}/analyze`, json("POST")),
 
-  uploadEvidence: (file: File, subject: string, idempotencyKey: string) => {
+  evidenceContent: (id: string) => fetch(`${API_URL}/api/evidences/${id}/content`, { cache: "no-store" }),
+
+  checkPhoto: (file: File, subject: GuidedPhotoSubject, disasterEventId: number, signal?: AbortSignal) => {
+    const form = new FormData();
+    form.append("file", file);
+    form.append("subject", subject);
+    form.append("disasterEventId", String(disasterEventId));
+    return request<PhotoCheck>("/evidences/check", { method: "POST", body: form, signal });
+  },
+
+  uploadEvidence: (file: File, subject: string, idempotencyKey: string, damageItemNo?: string) => {
     const form = new FormData();
     form.append("file", file);
     form.append("source", "FARMER");
     if (subject) form.append("subject", subject);
+    if (damageItemNo) form.append("damageItemNo", damageItemNo);
     return request<Evidence>("/evidences", {
       method: "POST",
       headers: { "Idempotency-Key": idempotencyKey },

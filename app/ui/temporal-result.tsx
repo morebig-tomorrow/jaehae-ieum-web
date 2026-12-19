@@ -1,13 +1,14 @@
 import type { PhotoLabels } from "./evidence-grid";
-import { formatArea } from "../lib/format";
+import { formatArea, formatDamageQuantity } from "../lib/format";
 import { COMPARABILITY_LABEL } from "../lib/labels";
 import type { Analysis, TemporalResult } from "../lib/types";
+import { AiInlineProgress } from "./ai-progress-overlay";
 import { Findings } from "./findings";
-import { MockBadge, Notice } from "./parts";
+import { Notice } from "./parts";
 
 /** 추가 관찰과 이전 기록의 비교 결과. 비교할 수 없으면 증가율을 보여주지 않는다. */
 export function TemporalResultView({ analysis, labels }: { analysis: Analysis; labels: PhotoLabels }) {
-  if (analysis.status === "FAILED") {
+  if (analysis.status === "FAILED" || analysis.source !== "LIVE") {
     return (
       <Notice tone="amber">
         이전 기록과 비교하지 못했습니다. 추가 기록은 저장되어 있습니다.
@@ -16,7 +17,12 @@ export function TemporalResultView({ analysis, labels }: { analysis: Analysis; l
     );
   }
   if (analysis.status !== "COMPLETED" || !analysis.result) {
-    return <Notice tone="blue">AI가 이전 기록과 비교하는 중입니다.</Notice>;
+    return (
+      <AiInlineProgress
+        title="AI가 이전 사진과 비교하고 있어요"
+        sub="피해가 번지거나 새로 생긴 흔적이 있는지 확인하고 있어요"
+      />
+    );
   }
   const result = analysis.result as TemporalResult;
   const comparability = result.comparability ?? "UNKNOWN";
@@ -25,7 +31,6 @@ export function TemporalResultView({ analysis, labels }: { analysis: Analysis; l
     <div className="space-y-3 rounded-xl border border-stone-200 p-3">
       <div className="flex flex-wrap items-center gap-2">
         <h4 className="text-sm font-semibold">AI 변화 비교</h4>
-        <MockBadge source={analysis.source} />
       </div>
       <p className="text-sm text-stone-700">
         {COMPARABILITY_LABEL[comparability]}
@@ -47,7 +52,19 @@ export function TemporalResultView({ analysis, labels }: { analysis: Analysis; l
         </div>
       )}
 
-      {area && (
+      {result.area_changes && result.area_changes.length > 0 && (
+        <ul className="space-y-1 text-sm" aria-label="항목별 신고 피해물량 변화">
+          {result.area_changes.map((change) => (
+            <li key={change.damage_item_no}>
+              {change.damage_item_no}. {change.facility_name ?? "피해 항목"}{" · "}
+              {formatDamageQuantity(change.before)} → {formatDamageQuantity(change.after)}
+              {change.increased === null && " · 비교 불가"}
+              {change.increased === true && " · 증가"}
+            </li>
+          ))}
+        </ul>
+      )}
+      {!result.area_changes && area && (
         <p className="text-sm">
           피해 면적(농민 추정): {formatArea(area.before_m2)} → {formatArea(area.after_m2)}
           <span className="ml-1 text-xs text-stone-500">공식 판정이 아닙니다</span>

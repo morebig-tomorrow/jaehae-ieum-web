@@ -19,10 +19,10 @@ async function Receipt({ params }: Pick<PageProps<"/reports/[id]/receipt">, "par
   return (
     <>
       <DesignHeader back="/farmer" title="신고 접수 결과" borderless farmerNavActive="reports" />
-      <div className="farmer-home-surface">
+      <div className="farmer-home-surface farmer-plain with-fixed-actions">
         <main className="farmer-width farmer-responsive-width farmer-main farmer-responsive-main">
           <div className="mx-auto w-full max-w-[560px]">
-            <section className="farmer-page-card">
+            <section className="farmer-page-card farmer-card-mobile-plain">
               <FigmaIcon name="2d-check-complete" size={48} />
               <div>
                 <h1 className="screen-title">첫 신고를 저장했어요</h1>
@@ -61,7 +61,7 @@ async function Receipt({ params }: Pick<PageProps<"/reports/[id]/receipt">, "par
                 )}
               </section>
 
-              <div className="mt-2 space-y-2">
+              <div className="fixed-actions">
                 <Link className="design-button primary" href={`/reports/${report.id}`}>
                   신고 내역 보기
                 </Link>

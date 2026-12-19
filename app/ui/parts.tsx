@@ -60,8 +60,3 @@ export function Skeleton({ lines = 3 }: { lines?: number }) {
     </div>
   );
 }
-
-/** Mock AI 결과임을 표시한다. 가상 결과와 실제 분석을 구분하기 위해 반드시 보여준다. */
-export function MockBadge({ source }: { source: "MOCK" | "LIVE" | null }) {
-  return source === "MOCK" ? <Badge tone="blue">Mock AI 결과 (시연용)</Badge> : null;
-}
