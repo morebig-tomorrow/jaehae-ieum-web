@@ -1,7 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { FigmaIcon } from "./figma-icon";
-import { ThemeToggle } from "./theme-toggle";
 
 export function DesignHeader({
   back,
@@ -19,7 +18,7 @@ export function DesignHeader({
   children?: ReactNode;
   outcome?: boolean;
   borderless?: boolean;
-  farmerNavActive?: "home" | "reports" | "schedule";
+  farmerNavActive?: "home" | "reports" | "schedule" | "benefits";
   regionLabel?: string;
 }) {
   return (
@@ -28,8 +27,8 @@ export function DesignHeader({
         <header className="farmer-pc-header">
           <div className="farmer-pc-header-inner">
             <div className="flex items-center">
-              <Link href="/" className="brand-line text-[21px]">
-                <FigmaIcon name="brand" size={34} />
+              <Link href="/" className="brand-line">
+                <span className="brand-symbol"><FigmaIcon name="brand" size={34} /></span>
                 <span>재해이음</span>
               </Link>
               <nav aria-label="농민 PC 메뉴" className="farmer-pc-nav">
@@ -51,6 +50,12 @@ export function DesignHeader({
                 >
                   관찰 일정
                 </Link>
+                <Link
+                  href="/benefits"
+                  aria-current={farmerNavActive === "benefits" ? "page" : undefined}
+                >
+                  보상·지원 안내
+                </Link>
               </nav>
             </div>
             <div className="header-actions">
@@ -58,9 +63,8 @@ export function DesignHeader({
                 {regionLabel} · 농민용
               </Link>
               <Link href="/reports/new" className="farmer-pc-cta">
-                새 피해 신고
+                + 새 피해 신고
               </Link>
-              <ThemeToggle />
             </div>
           </div>
         </header>
@@ -76,7 +80,7 @@ export function DesignHeader({
             <div className="flex w-full items-center justify-between gap-2">
               <div className="brand-line">
                 <Link className="back-link" href={back} aria-label="뒤로 가기">
-                  <FigmaIcon name="icon-arrow-left" darkName="back-dark" size={22} />
+                  <FigmaIcon name="icon-arrow-left" size={22} />
                 </Link>
                 <span className="text-[17px] font-semibold">{title}</span>
               </div>
@@ -86,7 +90,7 @@ export function DesignHeader({
             <div className="flex w-full items-center justify-between gap-2">
               <div className="brand-line">
                 <Link className="back-link" href="/farmer" aria-label="농민 홈으로">
-                  <FigmaIcon name="icon-arrow-left" darkName="back-dark" size={22} />
+                  <FigmaIcon name="icon-arrow-left" size={22} />
                 </Link>
                 <span className="text-[17px] font-semibold">{title}</span>
               </div>
@@ -94,13 +98,10 @@ export function DesignHeader({
           ) : (
             <>
               <Link href="/" className="brand-line">
-                <FigmaIcon name="brand" size={wide ? 38 : 30} />
+                <span className="brand-symbol"><FigmaIcon name="brand" size={34} /></span>
                 <span>{title ?? "재해이음"}</span>
               </Link>
-              <div className="header-actions">
-                {children}
-                {!wide && <ThemeToggle />}
-              </div>
+              {children && <div className="header-actions">{children}</div>}
             </>
           )}
         </div>
@@ -109,14 +110,13 @@ export function DesignHeader({
   );
 }
 
-export function FarmerNav({ active }: { active: "home" | "reports" | "schedule" }) {
+export function FarmerNav({ active }: { active: "home" | "reports" | "schedule" | "benefits" }) {
   return (
     <nav aria-label="농민 화면 메뉴" className="farmer-nav">
       <div className="farmer-width">
         <Link href="/farmer" aria-current={active === "home" ? "page" : undefined}>
           <FigmaIcon
             name={active === "home" ? "icon-home-active" : "icon-home-muted"}
-            darkName={active === "home" ? "home-active-dark" : "home-dark"}
             size={24}
           />
           홈
@@ -124,7 +124,6 @@ export function FarmerNav({ active }: { active: "home" | "reports" | "schedule" 
         <Link href="/reports" aria-current={active === "reports" ? "page" : undefined}>
           <FigmaIcon
             name={active === "reports" ? "icon-file-dark" : "icon-file-muted"}
-            darkName={active === "reports" ? "report-active-dark" : "report-tab-dark"}
             size={24}
           />
           내 신고
@@ -135,6 +134,13 @@ export function FarmerNav({ active }: { active: "home" | "reports" | "schedule" 
             size={24}
           />
           관찰 일정
+        </Link>
+        <Link href="/benefits" aria-current={active === "benefits" ? "page" : undefined}>
+          <FigmaIcon
+            name={active === "benefits" ? "icon-checklist-dark" : "icon-checklist-muted"}
+            size={24}
+          />
+          보상 안내
         </Link>
       </div>
     </nav>
@@ -153,8 +159,8 @@ export function FarmerPcFooter() {
   return (
     <footer className="farmer-pc-footer">
       <div className="farmer-pc-footer-inner">
-        <span>재해이음 · 제주 농업재해 피해 신고 및 추적 서비스</span>
-        <span>제출된 신고는 관할 담당자 확인 후 현장조사가 진행됩니다</span>
+        <span>재해이음 · 제주 농업재해 AX 피해 신고·분석·보상 안내 서비스</span>
+        <span>AI 측정 및 예상 지원금은 참고 정보이며, 최종 판정은 관할 담당자 현장조사로 확정됩니다</span>
       </div>
     </footer>
   );

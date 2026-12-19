@@ -158,13 +158,15 @@ async function FarmerHome() {
                 <h2>
                   {citrus ? (
                     <>
-                      감귤이 더
-                      <br className="farmer-mobile-only" /> 상했나요?
+                      감귤이 더{" "}
+                      <br className="farmer-mobile-only" />
+                      상했나요?
                     </>
                   ) : (
                     <>
-                      피해가 더
-                      <br className="farmer-mobile-only" /> 달라졌나요?
+                      피해가 더{" "}
+                      <br className="farmer-mobile-only" />
+                      달라졌나요?
                     </>
                   )}
                 </h2>
@@ -212,8 +214,8 @@ async function FarmerHome() {
 
           <section className="farmer-page-card farmer-card-mobile-plain">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <h2 className="section-heading">내 신고 ({reports.length}건)</h2>
-              <p className="support-text text-[13px]">가장 최근에 남긴 기록을 확인하세요.</p>
+              <h2 className="section-heading">내 신고 ({reports.length} / 10건)</h2>
+              <p className="support-text text-[13px]">최대 10건까지 계속 추가할 수 있어요.</p>
             </div>
             <ReportList reports={reports.slice(0, 3)} />
             {cultivation != null && latestArea != null && damagePct != null && (
@@ -231,6 +233,44 @@ async function FarmerHome() {
                 </div>
               </div>
             )}
+          </section>
+
+          {/* AX 빠른 안내: 예상 피해보상·지원금 & AI 촬영 가이드 (모바일/PC 공통) */}
+          <section className="grid gap-3 sm:grid-cols-2" aria-label="AI 촬영 및 보상 안내 바로가기">
+            <Link
+              href="/benefits"
+              className="flex items-center justify-between gap-3 rounded-[18px] border border-[#ffd8bf] bg-[#fff8f3] p-4 transition hover:brightness-[0.98]"
+            >
+              <div className="min-w-0 flex-1">
+                <span className="inline-block rounded-full bg-[var(--accent)] px-2 py-0.5 text-[10.5px] font-bold text-white">
+                  2026 농식품부 기준
+                </span>
+                <strong className="mt-1.5 block text-[15px] font-bold text-[var(--foreground)]">
+                  예상 피해보상 · 지원 안내
+                </strong>
+                <p className="mt-0.5 text-[12px] text-[var(--muted)]">
+                  농약대·정책자금 감면과 제외 사례를 한눈에 확인해요.
+                </p>
+              </div>
+              <FigmaIcon name="icon-chevron-dark" size={18} />
+            </Link>
+            <Link
+              href="/reports/new#guided-photos"
+              className="flex items-center justify-between gap-3 rounded-[18px] border border-[var(--line)] bg-white p-4 transition hover:bg-[var(--fill)]"
+            >
+              <div className="flex min-w-0 flex-1 items-start gap-3">
+                <FigmaIcon name="2d-ai-scan" size={38} />
+                <div className="min-w-0 flex-1">
+                  <strong className="block text-[15px] font-bold text-[var(--foreground)]">
+                    AI 촬영 가이드 · 즉시 분석
+                  </strong>
+                  <p className="mt-0.5 text-[12px] text-[var(--muted)]">
+                    부위별로 사진을 올리고 다시 찍어야 하는지 확인해요.
+                  </p>
+                </div>
+              </div>
+              <FigmaIcon name="icon-chevron-muted" size={18} />
+            </Link>
           </section>
         </div>
 
@@ -274,16 +314,24 @@ async function FarmerHome() {
           </section>
 
           <section className="farmer-page-card">
-            <h2 className="section-heading">신고 진행 안내</h2>
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="section-heading">다건 신고 · 진행 안내</h2>
+              <Link
+                href="/benefits"
+                className="text-[12.5px] font-bold text-[var(--accent)] hover:underline"
+              >
+                보상·지원 보기 →
+              </Link>
+            </div>
             <div className="space-y-2.5">
               <div className="flex items-start gap-3 rounded-2xl bg-[var(--fill)] p-3.5">
                 <FigmaIcon name="2d-citrus" size={34} />
                 <div className="min-w-0 flex-1">
                   <strong className="block text-[14px] font-bold text-[var(--foreground)]">
-                    원본 신고는 그대로 보존돼요
+                    최대 10건까지 계속 추가해요
                   </strong>
                   <p className="mt-0.5 text-[12px] leading-relaxed text-[var(--muted)]">
-                    최초 기록을 유지한 채 날짜별 변화를 이어 붙입니다.
+                    피해 1건만 먼저 등록해도 다른 밭·작물 피해를 10개까지 이어서 추가할 수 있어요.
                   </p>
                 </div>
               </div>
@@ -294,7 +342,7 @@ async function FarmerHome() {
                     현장조사에서 최종 확인해요
                   </strong>
                   <p className="mt-0.5 text-[12px] leading-relaxed text-[var(--muted)]">
-                    정확한 피해 면적과 범위는 담당자 현장조사로 확정됩니다.
+                    정확한 피해 면적과 인정 범위는 담당자 현장조사로 확정됩니다.
                   </p>
                 </div>
               </div>

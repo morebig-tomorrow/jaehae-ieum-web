@@ -1,5 +1,4 @@
 import type { Metadata, Viewport } from "next";
-import { ThemePreference } from "./ui/theme-toggle";
 import "@fontsource-variable/noto-sans-kr";
 import "./globals.css";
 
@@ -17,19 +16,13 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
-  themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#ffffff" },
-    { media: "(prefers-color-scheme: dark)", color: "#16171b" },
-  ],
+  themeColor: "#ffffff",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="ko">
-      <body>
-        <ThemePreference />
-        {children}
-      </body>
+      <body>{children}</body>
     </html>
   );
 }

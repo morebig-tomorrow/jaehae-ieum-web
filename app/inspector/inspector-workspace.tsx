@@ -4,7 +4,6 @@ import Link from "next/link";
 import { useState } from "react";
 import { FigmaIcon } from "../ui/figma-icon";
 import { ReportSteps } from "../ui/report-steps";
-import { ThemeToggle } from "../ui/theme-toggle";
 
 type InspectorStep =
   | "home"
@@ -140,22 +139,16 @@ export function InspectorWorkspace() {
                   onClick={() => setStep(back)}
                   aria-label="이전 화면"
                 >
-                  <FigmaIcon name="icon-arrow-left" darkName="back-dark" size={22} />
+                  <FigmaIcon name="icon-arrow-left" size={22} />
                 </button>
                 <span className="text-[17px] font-semibold">{pageTitle}</span>
               </div>
-              <ThemeToggle />
             </div>
           ) : (
-            <>
-              <Link href="/" className="brand-line">
-                <FigmaIcon name="brand" size={30} />
-                <span className="text-[18px] font-bold">{pageTitle}</span>
-              </Link>
-              <div className="header-actions">
-                <ThemeToggle />
-              </div>
-            </>
+            <Link href="/" className="brand-line">
+              <span className="brand-symbol"><FigmaIcon name="brand" size={30} /></span>
+              <span>{pageTitle}</span>
+            </Link>
           )}
         </div>
       </header>
