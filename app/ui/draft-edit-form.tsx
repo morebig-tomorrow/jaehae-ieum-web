@@ -55,7 +55,7 @@ export function DraftEditForm({
         <textarea name="description" rows={3} defaultValue={v?.description ?? initial.description ?? ""} className={inputClass} />
       </Field>
       {state?.error && <Notice tone="red">{state.error}</Notice>}
-      <SubmitButton label="고친 내용 저장" pendingLabel="저장하는 중입니다" variant="secondary" />
+      <SubmitButton label="신고 내용 확인하기" pendingLabel="저장하는 중입니다" variant="secondary" />
     </form>
   );
 }

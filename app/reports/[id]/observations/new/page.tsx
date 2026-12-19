@@ -1,13 +1,13 @@
 import { io } from "next/cache";
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { addObservation } from "@/app/actions";
 import { api } from "@/app/lib/api";
-import { toLocalInput } from "@/app/lib/format";
+import { formatArea, formatShortDate, toLocalInput } from "@/app/lib/format";
 import { getDemoReport } from "@/app/lib/report-page";
+import { DemoNotice, DesignHeader } from "@/app/ui/design-shell";
 import { ObservationForm } from "@/app/ui/observation-form";
-import { Section, Skeleton } from "@/app/ui/parts";
+import { Skeleton } from "@/app/ui/parts";
 
 async function NewObservation({ params }: Pick<PageProps<"/reports/[id]/observations/new">, "params">) {
   const { id } = await params;
@@ -17,19 +17,24 @@ async function NewObservation({ params }: Pick<PageProps<"/reports/[id]/observat
   await io();
   return (
     <>
-      <Link href={`/reports/${report.id}`} className="text-sm font-semibold text-emerald-800 underline">신고 상세로 돌아가기</Link>
-      <Section title={report.reportNumber ?? "피해 신고"} description={report.location}>
-        <ObservationForm action={addObservation.bind(null, report.id)} defaultObservedAt={toLocalInput(clock.now)} idempotencyKey={crypto.randomUUID()} />
-      </Section>
+      <DesignHeader back={`/reports/${report.id}`} title="추가 피해 기록" />
+      <main className="farmer-width farmer-main form-main">
+        <div>
+          <h1 className="screen-title">오늘 달라진 점</h1>
+          <p className="support-text">{[report.region, report.cropType].filter(Boolean).join(" ")} · {formatShortDate(report.reportedAt)} 신고에 추가</p>
+        </div>
+        <ObservationForm
+          action={addObservation.bind(null, report.id)}
+          defaultObservedAt={toLocalInput(clock.now)}
+          idempotencyKey={crypto.randomUUID()}
+          initialArea={report.initialDamageAreaM2 == null ? undefined : formatArea(report.initialDamageAreaM2)}
+        />
+        <DemoNotice />
+      </main>
     </>
   );
 }
 
 export default function Page({ params }: PageProps<"/reports/[id]/observations/new">) {
-  return (
-    <>
-      <h1 className="text-3xl font-bold">추가 피해 기록</h1>
-      <Suspense fallback={<Skeleton />}><NewObservation params={params} /></Suspense>
-    </>
-  );
+  return <Suspense fallback={<main className="farmer-width farmer-main"><Skeleton /></main>}><NewObservation params={params} /></Suspense>;
 }

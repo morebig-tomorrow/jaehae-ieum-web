@@ -5,7 +5,7 @@ import { inputClass } from "./parts";
 export function SymptomFields({ checked, other }: { checked: string[]; other?: string }) {
   return (
     <fieldset>
-      <legend className="text-sm font-medium text-stone-800">보이는 증상</legend>
+      <legend className="text-sm font-medium text-stone-800">새로 발견한 증상</legend>
       <div className="mt-2 flex flex-wrap gap-2">
         {SYMPTOM_OPTIONS.map((symptom) => (
           <label

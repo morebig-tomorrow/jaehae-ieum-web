@@ -40,3 +40,13 @@ export function toKstIso(local: string) {
 export function toLocalInput(iso: string) {
   return iso.slice(0, 16);
 }
+
+const shortDate = new Intl.DateTimeFormat("ko-KR", {
+  timeZone: "Asia/Seoul",
+  month: "long",
+  day: "numeric",
+});
+
+export function formatShortDate(value: string | null | undefined) {
+  return value ? shortDate.format(new Date(value)) : "날짜 미확인";
+}

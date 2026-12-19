@@ -6,8 +6,8 @@ import { useFormStatus } from "react-dom";
 import type { FormState } from "../lib/types";
 
 const VARIANT = {
-  primary: "bg-emerald-700 text-white hover:bg-emerald-800 disabled:bg-emerald-700/60",
-  secondary: "border border-stone-300 bg-white text-stone-800 hover:bg-stone-50 disabled:opacity-60",
+  primary: "primary",
+  secondary: "full",
 } as const;
 
 /** 폼 안에서 쓰는 제출 버튼. 전송 중에는 누를 수 없다. */
@@ -26,7 +26,7 @@ export function SubmitButton({
       type="submit"
       disabled={pending}
       aria-disabled={pending}
-      className={`w-full rounded-xl px-4 py-3.5 text-base font-semibold transition ${VARIANT[variant]}`}
+      className={`design-button ${VARIANT[variant]}`}
     >
       {pending ? pendingLabel : label}
     </button>

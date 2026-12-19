@@ -68,3 +68,15 @@ export const REGION_OPTIONS = [
   "서귀포시 동지역",
   "제주시 동지역",
 ];
+
+const DISASTER_LABEL: Record<string, string> = {
+  HAIL: "우박",
+  FLOODING: "침수",
+  COLD_DAMAGE: "냉해",
+  STRONG_WIND: "강풍",
+  HEAVY_RAIN: "집중호우",
+};
+
+export function disasterLabel(code: string) {
+  return DISASTER_LABEL[code] ?? "농업재해";
+}
