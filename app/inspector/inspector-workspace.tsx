@@ -1,9 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useRef, useState, useTransition, type ChangeEvent } from "react";
+import { deliverInspection } from "../actions";
+import { formatArea, formatDamageQuantity, formatShortDate } from "../lib/format";
+import { disasterLabel } from "../lib/labels";
+import type { DamageQuantity, InspectionChecklistResult, Observation, Report } from "../lib/types";
+import { EvidenceGrid } from "../ui/evidence-grid";
 import { FigmaIcon } from "../ui/figma-icon";
 import { ReportSteps } from "../ui/report-steps";
+import { inspectorDraft } from "./draft-storage";
 
 type InspectorStep =
   | "home"
@@ -34,26 +40,138 @@ const SYMPTOM_ITEMS = [
 
 const OPTIONS: CheckState[] = ["있음", "없음", "확인 어려움"];
 
-export function InspectorWorkspace() {
+export function InspectorWorkspace({ report, visits, observations, disasterType, estimatedMinutes, finishedCount, idempotencyKey }: {
+  report: Report | null;
+  visits: Report[];
+  observations: Observation[];
+  disasterType?: string;
+  estimatedMinutes?: number;
+  finishedCount: number;
+  idempotencyKey: string;
+}) {
   const [step, setStep] = useState<InspectorStep>("home");
   const [lastActiveStep, setLastActiveStep] = useState<InspectorStep>("checklist");
   const [mismatchStatus, setMismatchStatus] = useState("확인 어려움");
-  const [mismatchMemo, setMismatchMemo] = useState("경계 표시가 없어 담당자 확인 필요");
-  const [checks, setChecks] = useState<Record<string, CheckState>>({
-    scar: "있음",
-    discolor: "있음",
-    rot: "확인 어려움",
-    drop: "있음",
-  });
-  const [measuredArea, setMeasuredArea] = useState("1620");
+  const [mismatchMemo, setMismatchMemo] = useState("");
+  const [landCheck, setLandCheck] = useState<InspectionChecklistResult["value"]>(null);
+  const [checks, setChecks] = useState<Partial<Record<string, CheckState>>>({});
+  const [measuredArea, setMeasuredArea] = useState("");
+  const [measurements, setMeasurements] = useState<Record<number, { value: string; unit: string }>>({});
   const [causality, setCausality] = useState("추가 확인 필요");
-  const [photosAttached, setPhotosAttached] = useState(false);
+  const [exclusionStatus, setExclusionStatus] = useState<"미확인" | "해당 없음" | "제외 대상 해당">("미확인");
+  const [insuranceStatus, setInsuranceStatus] = useState<"미확인" | "미가입 확인" | "가입 확인">("미확인");
+  const [photos, setPhotos] = useState<{ file: File; url: string; revision: string }[]>([]);
+  const [photoError, setPhotoError] = useState("");
+  const [inspectorName, setInspectorName] = useState("");
+  const [deliveryError, setDeliveryError] = useState("");
+  const [draftError, setDraftError] = useState("");
+  const [hasDraft, setHasDraft] = useState(false);
   const [delivered, setDelivered] = useState(false);
+  const [pending, startTransition] = useTransition();
+  const photoInput = useRef<HTMLInputElement>(null);
+  const photoUrls = useRef(new Set<string>());
+  const photosAttached = photos.length > 0;
 
-  const formattedMeasured = (() => {
-    const num = Number(measuredArea);
-    return Number.isFinite(num) && num > 0 ? `${num.toLocaleString("ko-KR")}㎡` : "1,620㎡";
-  })();
+  const crop = report?.cropType ?? "작물 미확인";
+  const region = report?.region ?? "권역 미확인";
+  const location = report?.location ?? "농지 위치 미확인";
+  const caseName = [report?.region, report?.cropType].filter(Boolean).join(" ") || "농가 정보 미확인";
+  const reportNumber = report?.reportNumber ?? "신고번호 미확인";
+  const disaster = disasterType ? disasterLabel(disasterType) : "재해 정보 미확인";
+  const cultivationArea = report?.cultivationAreaM2;
+  const initial = observations.find(({ observationType }) => observationType === "INITIAL");
+  const additional = observations.findLast(({ observationType }) => observationType === "FOLLOW_UP");
+  const reportedArea = formatArea(report?.initialDamageAreaM2);
+  const followUpArea = formatArea(additional?.estimatedDamageAreaM2);
+  const areaComparison = additional ? `${reportedArea} → ${followUpArea}` : reportedArea;
+  const itemResults = (report?.damageItems ?? []).map(({ itemNo, facilityName }) => {
+    const measurement = measurements[itemNo];
+    const inspectedQuantity: DamageQuantity | null = measurement?.value.trim() && measurement.unit.trim()
+      ? { value: Number(measurement.value), unit: measurement.unit.trim() }
+      : null;
+    return { damageItemNo: itemNo, facilityName, inspectedQuantity, evidenceIds: [] };
+  });
+  const effectiveMeasured = measuredArea.trim() && Number.isFinite(Number(measuredArea)) ? Number(measuredArea) : null;
+  const formattedMeasured = itemResults.length
+    ? itemResults.map(({ facilityName, inspectedQuantity }) => `${facilityName} ${formatDamageQuantity(inspectedQuantity)}`).join(" · ")
+    : formatArea(effectiveMeasured);
+  const measuredRatePct = effectiveMeasured != null && cultivationArea ? `${(effectiveMeasured / cultivationArea * 100).toFixed(1)}%` : "미확인";
+  const totalVisits = visits.length + finishedCount;
+
+  useEffect(() => {
+    const urls = photoUrls.current;
+    return () => urls.forEach((url) => URL.revokeObjectURL(url));
+  }, []);
+
+  function choosePhoto(camera: boolean) {
+    const input = photoInput.current;
+    if (!input) return;
+    input.multiple = !camera;
+    if (camera) input.setAttribute("capture", "environment");
+    else input.removeAttribute("capture");
+    input.click();
+  }
+
+  function addPhotos(event: ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(event.currentTarget.files ?? []);
+    event.currentTarget.value = "";
+    if (!files.length) return;
+    if (files.length + photos.length > 3 || files.some((file) => !["image/jpeg", "image/png"].includes(file.type) || file.size === 0 || file.size > 10 * 1024 * 1024)) {
+      setPhotoError("JPEG 또는 PNG 사진을 한 장당 10MB 이하로 최대 3장까지 선택해 주세요.");
+      return;
+    }
+    const selected = files.map((file) => {
+      const url = URL.createObjectURL(file);
+      photoUrls.current.add(url);
+      return { file, url, revision: crypto.randomUUID() };
+    });
+    setPhotos((previous) => [...previous, ...selected]);
+    setPhotoError("");
+    setStep("photos");
+  }
+
+  function sendResult() {
+    if (!report || !inspectorName.trim() || !photos.length) return;
+    if (Object.values(measurements).some(({ value, unit }) => Boolean(value.trim()) !== Boolean(unit.trim()) || (value !== "" && (!Number.isFinite(Number(value)) || Number(value) < 0)))) {
+      setDeliveryError("항목별 측정값과 단위를 함께 확인해 주세요.");
+      return;
+    }
+    const symptomValues = { 있음: "CONFIRMED", 없음: "NOT_CONFIRMED", "확인 어려움": "UNABLE_TO_CONFIRM" } as const;
+    const checklistResults: InspectionChecklistResult[] = [
+      { itemId: "C-01", label: "농지와 작물 일치", value: landCheck, memo: mismatchMemo },
+      { itemId: "C-02", label: "재해 관련성", value: "UNABLE_TO_CONFIRM", memo: causality },
+      ...itemResults.map(({ damageItemNo, facilityName, inspectedQuantity }): InspectionChecklistResult => ({
+        itemId: `C-03-${String(damageItemNo).padStart(2, "0")}`, label: facilityName, damageItemNo,
+        value: inspectedQuantity ? "CONFIRMED" : null, measuredValue: inspectedQuantity?.value, measuredUnit: inspectedQuantity?.unit,
+      })),
+      { itemId: "C-04", label: "현장 사진", value: "CONFIRMED" },
+      ...SYMPTOM_ITEMS.map(({ id, label }): InspectionChecklistResult => {
+        const value = checks[id];
+        return { itemId: id, label, value: value ? symptomValues[value] : null };
+      }),
+    ];
+    const attachments = new FormData();
+    attachments.set("idempotencyKey", idempotencyKey);
+    photos.forEach(({ file, revision }, index) => {
+      attachments.append("photo", file);
+      attachments.set(`revision${index}`, revision);
+    });
+    setDeliveryError("");
+    startTransition(async () => {
+      const result = await deliverInspection(report.id, {
+        inspectorName: inspectorName.trim(), checklistResults, inspectedDamageAreaM2: effectiveMeasured,
+        relevanceNote: causality, itemResults: itemResults.map(({ damageItemNo, inspectedQuantity, evidenceIds }) => (
+          { damageItemNo, inspectedQuantity, evidenceIds }
+        )),
+      }, attachments);
+      if (result?.error) setDeliveryError(result.error);
+      else {
+        void inspectorDraft(report.id, { draft: null }).catch(() => undefined);
+        setDelivered(true);
+        setStep("submitted");
+      }
+    });
+  }
 
   const showBottomNav = step === "home" || step === "drafts" || step === "results";
 
@@ -119,8 +237,51 @@ export function InspectorWorkspace() {
     }
   })();
 
-  function goDrafts(from: InspectorStep) {
-    setLastActiveStep(from);
+  const draftValues = { landCheck, mismatchStatus, mismatchMemo, checks, measuredArea, measurements, causality, exclusionStatus, insuranceStatus, inspectorName };
+
+  async function goDrafts(from?: InspectorStep) {
+    if (!report || delivered) {
+      setStep("drafts");
+      return;
+    }
+    setDraftError("");
+    type Draft = typeof draftValues & { step: InspectorStep; photos: { file: File; revision: string }[] };
+    try {
+      if (from) {
+        await inspectorDraft<Draft>(report.id, { draft: {
+          ...draftValues,
+          step: from,
+          photos: photos.map(({ file, revision }) => ({ file, revision })),
+        } });
+        setLastActiveStep(from);
+        setHasDraft(true);
+      } else {
+        const draft = await inspectorDraft<Draft>(report.id);
+        setHasDraft(Boolean(draft));
+        if (draft) {
+          setLastActiveStep(draft.step);
+          setLandCheck(draft.landCheck);
+          setMismatchStatus(draft.mismatchStatus);
+          setMismatchMemo(draft.mismatchMemo);
+          setChecks(draft.checks);
+          setMeasuredArea(draft.measuredArea);
+          setMeasurements(draft.measurements);
+          setCausality(draft.causality);
+          setExclusionStatus(draft.exclusionStatus);
+          setInsuranceStatus(draft.insuranceStatus);
+          setInspectorName(draft.inspectorName);
+          photoUrls.current.forEach((url) => URL.revokeObjectURL(url));
+          photoUrls.current.clear();
+          setPhotos(draft.photos.map((photo) => {
+            const url = URL.createObjectURL(photo.file);
+            photoUrls.current.add(url);
+            return { ...photo, url };
+          }));
+        }
+      }
+    } catch {
+      setDraftError("이 기기에서 임시저장 자료를 처리하지 못했어요.");
+    }
     setStep("drafts");
   }
 
@@ -154,12 +315,14 @@ export function InspectorWorkspace() {
       </header>
 
       <main className="farmer-width farmer-main">
+        <input ref={photoInput} type="file" accept="image/jpeg,image/png" onChange={addPhotos} aria-label="현장 사진 파일" hidden />
+        {photoError && (step === "photo-source" || step === "photos") && <p role="alert" className="krds-warn-box">{photoError}</p>}
         {/* 01 · 현장조사 홈 / 방문 목록 (91:88) */}
         {step === "home" && (
           <>
             <div className="flex items-center justify-between">
               <span className="text-[14px] font-bold text-[var(--krds-blue-dark)]">
-                12월 13일 · 조사 1팀
+                현장조사 · 배정 현황
               </span>
               <Link href="/" className="farmer-role-chip" title="역할 선택으로 이동">
                 조사원
@@ -168,24 +331,25 @@ export function InspectorWorkspace() {
 
             <div>
               <h1 className="screen-title">오늘의 방문</h1>
-              <p className="support-text">남원읍 · 오늘 조사 일정</p>
+              <p className="support-text">{region} · 오늘 조사 일정</p>
             </div>
 
             <div className="inspector-progress-card">
               <div className="flex items-center gap-2.5">
                 <FigmaIcon name="icon-checklist-dark" size={22} />
                 <strong className="text-[18px] font-bold">
-                  6건 중 {delivered ? 3 : 2}건 완료
+                  {totalVisits}건 중 {finishedCount + Number(delivered)}건 완료
                 </strong>
               </div>
               <div className="inspector-progress-track">
                 <div
                   className="inspector-progress-fill"
-                  style={{ width: delivered ? "50%" : "34%" }}
+                  style={{ width: `${totalVisits ? (finishedCount + Number(delivered)) / totalVisits * 100 : 0}%` }}
                 />
               </div>
             </div>
 
+            {report && !delivered ? (
             <section className="inspector-card">
               <div className="flex items-center justify-between">
                 <span className="krds-pill blue gap-1.5">
@@ -193,14 +357,14 @@ export function InspectorWorkspace() {
                   다음 방문
                 </span>
                 <span className="text-[14px] font-semibold text-[var(--krds-text-2)]">
-                  예상 60분
+                  예상 {estimatedMinutes == null ? "미확인" : `${estimatedMinutes}분`}
                 </span>
               </div>
-              <h2 className="text-[22px] font-bold">홍길동 농가</h2>
+              <h2 className="text-[22px] font-bold">{caseName}</h2>
               <p className="text-[15px] font-semibold text-[var(--krds-blue-dark)]">
-                남원읍 · 노지감귤 · 우박
+                {region} · {crop} · {disaster}
               </p>
-              <p className="text-[13px] text-[var(--krds-muted)]">JEJU-2026-0001</p>
+              <p className="text-[13px] text-[var(--krds-muted)]">{reportNumber}</p>
               <button
                 type="button"
                 className="design-button blue-primary full mt-1"
@@ -210,16 +374,18 @@ export function InspectorWorkspace() {
                 방문 정보 확인하기
               </button>
             </section>
+            ) : <p className="inspector-card">현재 열어 둔 방문이 없어요.</p>}
 
-            <div className="inspector-card flex-row items-center gap-3">
-              <span className="grid h-11 w-11 flex-none place-items-center rounded-xl bg-[var(--krds-surface)]">
-                <FigmaIcon name="icon-pin-dark" size={22} />
-              </span>
-              <div className="min-w-0 flex-1">
-                <strong className="block text-[16px] font-bold">그다음 · 김○○ 농가</strong>
-                <span className="text-[13px] text-[var(--krds-muted)]">남원읍 · 방문 대기</span>
-              </div>
-            </div>
+            {visits.filter((visit) => visit.id !== report?.id).map((visit) => (
+              <Link key={visit.id} href={`/inspector?reportId=${visit.id}`} className="inspector-card flex-row items-center gap-3">
+                <FigmaIcon name="2d-location-pin" size={32} />
+                <span className="min-w-0 flex-1">
+                  <strong className="block text-[16px]">{visit.region} · {visit.cropType}</strong>
+                  <span className="text-[13px] text-[var(--krds-muted)]">{visit.reportNumber} · 방문 대기</span>
+                </span>
+                <FigmaIcon name="icon-chevron-muted" size={18} />
+              </Link>
+            ))}
           </>
         )}
 
@@ -228,10 +394,10 @@ export function InspectorWorkspace() {
           <>
             <div>
               <p className="text-[13px] font-semibold text-[var(--krds-blue-dark)]">
-                JEJU-2026-0001
+                {reportNumber}
               </p>
-              <h1 className="screen-title mt-0.5">홍길동 농가</h1>
-              <p className="support-text">남원읍 노지감귤 · 우박 · 12월 13일 · 예상 60분</p>
+              <h1 className="screen-title mt-0.5">{caseName}</h1>
+              <p className="support-text">{region} · {crop} · {disaster} · 예상 {estimatedMinutes == null ? "미확인" : `${estimatedMinutes}분`}</p>
             </div>
 
             <div className="callout-neutral">
@@ -254,7 +420,7 @@ export function InspectorWorkspace() {
                 <span className="min-w-0 flex-1">
                   <strong className="block text-[16px] font-bold">최초 신고와 추가 피해</strong>
                   <span className="block text-[13px] text-[var(--krds-muted)]">
-                    12월 7일·11일 사진과 추정치
+                    최초와 최근 관찰의 사진과 추정치
                   </span>
                   <span className="block text-[12px] font-semibold text-[var(--krds-blue-dark)]">
                     농민 제출 자료 보기
@@ -267,7 +433,7 @@ export function InspectorWorkspace() {
             <div className="krds-warn-box">
               <strong className="text-[14px]">신고 면적은 참고용이에요</strong>
               <p className="text-[13px]">
-                농민 추정은 1,000㎡ → 1,800㎡로 기록됐어요. 직접 측정한 면적을 따로 남겨주세요.
+                농민 추정 면적은 {areaComparison}입니다. 직접 측정한 면적을 따로 남겨주세요.
               </p>
             </div>
 
@@ -295,36 +461,18 @@ export function InspectorWorkspace() {
           <>
             <div>
               <h1 className="screen-title">방문 전 사진을 확인해요</h1>
-              <p className="support-text">남원읍 · 같은 신고에 연결된 두 시점의 기록</p>
+              <p className="support-text">{region} · 같은 신고에 연결된 두 시점의 기록</p>
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
-              <div className="inspector-card gap-2 p-3">
-                <div className="aspect-square overflow-hidden rounded-xl border border-black/10">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src="/figma/citrus-stone.png"
-                    alt="최초 신고 사진"
-                    className="h-full w-full object-cover"
-                  />
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              {[{ label: "최초 신고", item: initial, area: reportedArea }, { label: "추가 관찰", item: additional, area: followUpArea }].map(({ label, item, area }) => (
+                <div key={label} className="inspector-card min-w-0 gap-2 p-3">
+                  <strong>{item ? `${formatShortDate(item.observedAt ?? item.submittedAt)} · ${label}` : label}</strong>
+                  <span className="text-[13px] text-[var(--krds-muted)]">농민 추정 {area}</span>
+                  <EvidenceGrid evidences={item?.evidences ?? []} />
                 </div>
-                <strong className="text-[14px]">12월 7일 · 최초 신고</strong>
-                <span className="text-[12px] text-[var(--krds-muted)]">농민 추정 1,000㎡</span>
-              </div>
-              <div className="inspector-card gap-2 p-3">
-                <div className="aspect-square overflow-hidden rounded-xl border border-black/10">
-                  <div
-                    role="img"
-                    aria-label="추가 관찰 사진"
-                    className="sample-photo-crop"
-                    style={{ backgroundPositionX: "100%" }}
-                  />
-                </div>
-                <strong className="text-[14px]">12월 11일 · 추가 관찰</strong>
-                <span className="text-[12px] text-[var(--krds-muted)]">농민 추정 1,800㎡</span>
-              </div>
+              ))}
             </div>
-
             <div className="krds-warn-box">
               <strong className="text-[14px]">같은 대상인지 확인이 필요해요</strong>
               <p className="text-[13px]">
@@ -348,22 +496,30 @@ export function InspectorWorkspace() {
             <ReportSteps step={1} labels={INSPECTOR_STEPS} tone="blue" />
             <div>
               <h1 className="screen-title">신고한 농지가 맞나요?</h1>
-              <p className="support-text">홍길동 농가 · 서귀포시 남원읍</p>
+              <p className="support-text">{caseName} · {location}</p>
             </div>
 
             <div className="report-summary">
               <dl>
                 <div>
+                  <dt>지번 주소</dt>
+                  <dd>{location}</dd>
+                </div>
+                <div>
                   <dt>작물</dt>
-                  <dd>노지감귤</dd>
+                  <dd>{crop}</dd>
                 </div>
                 <div>
                   <dt>재해 유형</dt>
-                  <dd>우박</dd>
+                  <dd>{disaster}</dd>
                 </div>
                 <div>
-                  <dt>전체 경작 면적</dt>
-                  <dd>3,300㎡</dd>
+                  <dt>농업경영체 · 실경작</dt>
+                  <dd>미확인</dd>
+                </div>
+                <div>
+                  <dt>생육 단계</dt>
+                  <dd>미확인</dd>
                 </div>
               </dl>
             </div>
@@ -372,7 +528,7 @@ export function InspectorWorkspace() {
               <button
                 type="button"
                 className="inspector-card w-full cursor-pointer border-[var(--krds-blue)] bg-[var(--krds-blue-soft)] text-left"
-                onClick={() => setStep("checklist")}
+                onClick={() => { setLandCheck("MATCH"); setStep("checklist"); }}
               >
                 <strong className="text-[16px] text-[var(--krds-blue-dark)]">
                   농지와 작물이 일치해요
@@ -447,7 +603,7 @@ export function InspectorWorkspace() {
             <button
               type="button"
               className="design-button blue-primary full"
-              onClick={() => setStep("checklist")}
+              onClick={() => { setLandCheck(mismatchStatus === "확인 어려움" ? "UNABLE_TO_CONFIRM" : "MISMATCH"); setStep("checklist"); }}
             >
               증상 확인으로 이어가기
             </button>
@@ -491,7 +647,56 @@ export function InspectorWorkspace() {
               ))}
             </div>
 
-            <p className="demo-notice">현장에서 확인한 증상 항목을 모두 선택해 주세요.</p>
+            {/* 법정 지원 적격 필수 확인 (행안부·농식품부, Figma 91:357 / 231:341) */}
+            <section className="inspector-card gap-3 border-[var(--krds-blue-border)] bg-[var(--krds-blue-soft)]">
+              <strong className="text-[14px] font-bold text-[var(--krds-blue-dark)]">
+                법정 지원 적격 필수 확인 (행안부·농식품부)
+              </strong>
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between gap-2 rounded-xl bg-white px-3 py-2.5">
+                  <span className="text-[13px] font-semibold text-[var(--krds-text)]">
+                    제외 대상 (2년↑ 휴경·불법시설)
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setExclusionStatus((prev) =>
+                        prev === "해당 없음" ? "제외 대상 해당" : "해당 없음",
+                      )
+                    }
+                    className={`cursor-pointer rounded-full px-2.5 py-1 text-[11.5px] font-bold ${
+                      exclusionStatus === "해당 없음"
+                        ? "bg-[#eaf7ee] text-[#0b6e3a]"
+                        : "bg-[#fff5f5] text-[#b42318]"
+                    }`}
+                  >
+                    {exclusionStatus}
+                  </button>
+                </div>
+                <div className="flex items-center justify-between gap-2 rounded-xl bg-white px-3 py-2.5">
+                  <span className="text-[13px] font-semibold text-[var(--krds-text)]">
+                    농작물재해보험 가입 여부
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setInsuranceStatus((prev) =>
+                        prev === "미가입 확인" ? "가입 확인" : "미가입 확인",
+                      )
+                    }
+                    className={`cursor-pointer rounded-full px-2.5 py-1 text-[11.5px] font-bold ${
+                      insuranceStatus === "미가입 확인"
+                        ? "bg-[#eaf7ee] text-[#0b6e3a]"
+                        : "bg-[#fff9e6] text-[#8a5a00]"
+                    }`}
+                  >
+                    {insuranceStatus}
+                  </button>
+                </div>
+              </div>
+            </section>
+
+            <p className="demo-notice">현장에서 확인한 증상 및 법정 적격 항목을 모두 선택해 주세요.</p>
 
             <div className="space-y-2">
               <button
@@ -523,25 +728,50 @@ export function InspectorWorkspace() {
 
             <div className="callout-neutral">
               <span className="text-[12px] text-[var(--krds-muted)]">농민 추정 면적 (참고)</span>
-              <strong className="text-[17px]">1,000㎡ → 1,800㎡</strong>
+              <strong className="text-[17px]">{areaComparison}</strong>
             </div>
 
-            <label className="block space-y-1.5">
-              <span className="text-[14px] font-bold">현장 측정 피해 면적</span>
-              <div className="relative flex items-center">
-                <input
-                  type="number"
-                  inputMode="decimal"
-                  min={0}
-                  value={measuredArea}
-                  onChange={(e) => setMeasuredArea(e.target.value)}
-                  className="w-full rounded-xl border border-[var(--krds-border)] bg-[var(--krds-surface)] px-4 py-3.5 pr-12 text-[18px] font-bold"
-                />
-                <span className="pointer-events-none absolute right-4 text-[15px] font-semibold text-[var(--krds-muted)]">
-                  ㎡
-                </span>
-              </div>
-            </label>
+            {itemResults.length > 0 ? (
+              <fieldset className="space-y-3">
+                <legend className="section-heading">항목별 현장 측정값</legend>
+                {itemResults.map(({ damageItemNo, facilityName }) => (
+                  <fieldset className="inspector-card" key={damageItemNo}>
+                    <legend className="px-2 font-semibold">피해 {damageItemNo} · {facilityName}</legend>
+                    <div className="grid grid-cols-2 gap-2">
+                      <label>측정값
+                        <input type="number" min={0} step="any" inputMode="decimal" value={measurements[damageItemNo]?.value ?? ""}
+                          onChange={(event) => {
+                            const value = event.target.value;
+                            setMeasurements((previous) => ({ ...previous, [damageItemNo]: { value, unit: previous[damageItemNo]?.unit ?? "" } }));
+                          }}
+                          className="mt-1 w-full rounded-xl border border-[var(--krds-border)] p-2.5" />
+                      </label>
+                      <label>단위
+                        <input maxLength={30} value={measurements[damageItemNo]?.unit ?? ""} placeholder="㎡, 주, 동"
+                          onChange={(event) => {
+                            const unit = event.target.value;
+                            setMeasurements((previous) => ({ ...previous, [damageItemNo]: { unit, value: previous[damageItemNo]?.value ?? "" } }));
+                          }}
+                          className="mt-1 w-full rounded-xl border border-[var(--krds-border)] p-2.5" />
+                      </label>
+                    </div>
+                  </fieldset>
+                ))}
+              </fieldset>
+            ) : (
+              <>
+                <label className="block space-y-1.5">
+                  <span className="text-[14px] font-bold">현장 측정 피해 면적 (㎡)</span>
+                  <input type="number" inputMode="decimal" min={0} step="any" value={measuredArea}
+                    onChange={(event) => setMeasuredArea(event.target.value)}
+                    className="w-full rounded-xl border border-[var(--krds-border)] bg-[var(--krds-surface)] p-3.5 text-[18px] font-bold" />
+                </label>
+                <div className="krds-info-box">
+                  <span>실제 경작 {formatArea(cultivationArea)} 대비 측정 피해율</span>
+                  <strong>{measuredRatePct}</strong>
+                </div>
+              </>
+            )}
 
             <div className="space-y-2">
               <span className="text-[14px] font-bold">재해 관련성 소견</span>
@@ -592,11 +822,11 @@ export function InspectorWorkspace() {
             <ReportSteps step={2} labels={INSPECTOR_STEPS} tone="blue" />
             <div>
               <h1 className="screen-title">
-                {photosAttached ? "현장 사진 3장이 붙었어요" : "조사 근거를 사진으로 남겨요"}
+                {photosAttached ? `현장 사진 ${photos.length}장이 붙었어요` : "조사 근거를 사진으로 남겨요"}
               </h1>
               <p className="support-text">
                 {photosAttached
-                  ? "현장 촬영 사진 · 12월 13일"
+                  ? "현장 촬영 사진"
                   : "사진을 첨부하면 확인 항목과 조사대장에 연결돼요."}
               </p>
             </div>
@@ -604,45 +834,23 @@ export function InspectorWorkspace() {
             {photosAttached ? (
               <>
                 <div className="grid grid-cols-3 gap-2.5">
-                  <figure className="space-y-1">
-                    <div className="aspect-square overflow-hidden rounded-xl border border-black/10">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src="/figma/citrus-stone.png"
-                        alt="E-13-01 과실"
-                        className="h-full w-full object-cover"
-                      />
-                    </div>
-                    <figcaption className="text-[12px] font-medium text-[var(--krds-text-2)]">
-                      E-13-01 과실
-                    </figcaption>
-                  </figure>
-                  <figure className="space-y-1">
-                    <div className="aspect-square overflow-hidden rounded-xl border border-black/10">
-                      <div
-                        role="img"
-                        aria-label="E-13-02 밭"
-                        className="sample-photo-crop"
-                        style={{ backgroundPositionX: "50%" }}
-                      />
-                    </div>
-                    <figcaption className="text-[12px] font-medium text-[var(--krds-text-2)]">
-                      E-13-02 밭
-                    </figcaption>
-                  </figure>
-                  <figure className="space-y-1">
-                    <div className="aspect-square overflow-hidden rounded-xl border border-black/10">
-                      <div
-                        role="img"
-                        aria-label="E-13-03 낙과"
-                        className="sample-photo-crop"
-                        style={{ backgroundPositionX: "100%" }}
-                      />
-                    </div>
-                    <figcaption className="text-[12px] font-medium text-[var(--krds-text-2)]">
-                      E-13-03 낙과
-                    </figcaption>
-                  </figure>
+                  {photos.map((photo, index) => (
+                    <figure className="space-y-1" key={photo.revision}>
+                      <div className="relative aspect-square overflow-hidden rounded-xl border border-black/10">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img className="h-full w-full object-cover" src={photo.url} alt={`현장 사진 ${index + 1}`} />
+                        <button type="button" className="photo-check-remove" aria-label={`현장 사진 ${index + 1} 삭제`}
+                          onClick={() => {
+                            URL.revokeObjectURL(photo.url);
+                            photoUrls.current.delete(photo.url);
+                            setPhotos((previous) => previous.filter(({ revision }) => revision !== photo.revision));
+                          }}>
+                          <FigmaIcon name="remove" size={16} />
+                        </button>
+                      </div>
+                      <figcaption className="break-all text-xs text-[var(--krds-text-2)]">{photo.file.name}</figcaption>
+                    </figure>
+                  ))}
                 </div>
 
                 <div className="krds-info-box">
@@ -667,6 +875,7 @@ export function InspectorWorkspace() {
                 >
                   조사 결과 미리보기
                 </button>
+                <button type="button" className="design-button ghost" onClick={() => goDrafts("photos")}>임시저장 보기</button>
               </>
             ) : (
               <>
@@ -677,10 +886,10 @@ export function InspectorWorkspace() {
                     확인한 부위와 피해 범위를 촬영해 주세요.
                   </p>
                 </div>
-                <div className="krds-info-box">
+                <div className="krds-warn-box">
                   <strong className="text-[14px]">무엇을 찍으면 좋나요?</strong>
                   <p className="text-[13px]">
-                    감귤 상처, 밭 전경, 떨어진 감귤. 가능하면 근거에 해당하는 항목을 함께 표시하세요.
+                    피해 부위 근접 사진과 농지 전경을 남겨 주세요.
                   </p>
                 </div>
                 <button
@@ -689,13 +898,6 @@ export function InspectorWorkspace() {
                   onClick={() => setStep("photo-source")}
                 >
                   사진 추가하기
-                </button>
-                <button
-                  type="button"
-                  className="design-button ghost"
-                  onClick={() => setStep("review")}
-                >
-                  사진 없이 검토하기
                 </button>
               </>
             )}
@@ -712,10 +914,7 @@ export function InspectorWorkspace() {
 
             <button
               type="button"
-              onClick={() => {
-                setPhotosAttached(true);
-                setStep("photos");
-              }}
+              onClick={() => choosePhoto(true)}
               className="inspector-card w-full cursor-pointer flex-row items-center gap-3 text-left hover:border-[var(--krds-blue)]"
             >
               <span className="grid h-11 w-11 flex-none place-items-center rounded-xl bg-[var(--krds-blue-soft)]">
@@ -732,10 +931,7 @@ export function InspectorWorkspace() {
 
             <button
               type="button"
-              onClick={() => {
-                setPhotosAttached(true);
-                setStep("photos");
-              }}
+              onClick={() => choosePhoto(false)}
               className="inspector-card w-full cursor-pointer flex-row items-center gap-3 text-left hover:border-[var(--krds-blue)]"
             >
               <span className="grid h-11 w-11 flex-none place-items-center rounded-xl bg-[var(--krds-blue-soft)]">
@@ -765,28 +961,30 @@ export function InspectorWorkspace() {
           <>
             <div>
               <h1 className="screen-title">이어서 조사할 수 있어요</h1>
-              <p className="support-text">홍길동 농가 · 현장조사 임시저장</p>
+              <p className="support-text">{caseName} · 현장조사 임시저장</p>
             </div>
 
             <div className="report-summary">
               <dl>
                 <div>
                   <dt>신고번호</dt>
-                  <dd>JEJU-2026-0001</dd>
+                  <dd>{reportNumber}</dd>
                 </div>
                 <div>
                   <dt>저장 단계</dt>
-                  <dd>현장 기록 작성 중</dd>
+                  <dd>{hasDraft ? "현장 기록 작성 중" : "저장된 작업 없음"}</dd>
                 </div>
               </dl>
             </div>
 
-            <p className="demo-notice">임시저장된 기록은 언제든 이어서 작성할 수 있습니다.</p>
+            <p className="demo-notice">이 기기에 임시저장한 기록을 이어서 작성할 수 있어요.</p>
+            {draftError && <p role="alert" className="krds-warn-box">{draftError}</p>}
 
             <button
               type="button"
               className="design-button blue-primary full"
               onClick={() => setStep(lastActiveStep)}
+              disabled={!hasDraft || delivered}
             >
               조사 이어하기
             </button>
@@ -806,14 +1004,14 @@ export function InspectorWorkspace() {
             <ReportSteps step={3} labels={INSPECTOR_STEPS} tone="blue" />
             <div>
               <h1 className="screen-title">조사 내용을 확인해요</h1>
-              <p className="support-text">홍길동 농가 · 직접 측정과 농민 추정을 나눠 표시합니다.</p>
+              <p className="support-text">{caseName} · 직접 측정과 농민 추정을 나눠 표시합니다.</p>
             </div>
 
             <div className="krds-info-box">
               <span className="text-[13px]">현장에서 직접 측정</span>
               <strong className="text-[28px] text-[var(--krds-text)]">{formattedMeasured}</strong>
               <span className="text-[13px] text-[var(--krds-text-2)]">
-                농민 추정 · 최초 1,000㎡ / 추가 1,800㎡
+                농민 추정 · {areaComparison}
               </span>
             </div>
 
@@ -821,21 +1019,35 @@ export function InspectorWorkspace() {
               <dl>
                 <div>
                   <dt>감귤 표면 상처</dt>
-                  <dd>{checks.scar}</dd>
+                  <dd>{checks.scar ?? "미확인"}</dd>
                 </div>
                 <div>
                   <dt>낙과</dt>
-                  <dd>{checks.drop}</dd>
+                  <dd>{checks.drop ?? "미확인"}</dd>
                 </div>
                 <div>
                   <dt>부패 의심</dt>
-                  <dd>{checks.rot}</dd>
+                  <dd>{checks.rot ?? "미확인"}</dd>
                 </div>
                 <div>
                   <dt>우박 관련성</dt>
                   <dd>{causality}</dd>
                 </div>
+                <div>
+                  <dt>법정 적격 · 보험</dt>
+                  <dd>
+                    {exclusionStatus} · {insuranceStatus}
+                  </dd>
+                </div>
               </dl>
+            </div>
+
+            {/* 현장 연명 확인 (Figma 91:682 / 231:354) */}
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-[#b7e4c7] bg-[#eaf7ee] px-3.5 py-2.5 text-[12.5px]">
+              <span className="font-bold text-[#0b6e3a]">연명 확인: 조사원 · 피해 농업인</span>
+              <span className="rounded-full bg-white px-2.5 py-0.5 text-[11.5px] font-bold text-[#0b6e3a]">
+                서명 확인 대기
+              </span>
             </div>
 
             <p className="demo-notice">전달된 결과는 담당자 검토 후 조사대장에 반영됩니다.</p>
@@ -863,23 +1075,40 @@ export function InspectorWorkspace() {
         {step === "ledger-draft" && (
           <>
             <div>
-              <h1 className="screen-title">담당자에게 보낼 초안</h1>
-              <p className="support-text">현장 확인값과 사진 근거를 확인해 주세요.</p>
+              <h1 className="screen-title">농가별 농업피해 조사대장</h1>
+              <p className="support-text">별지 제4호서식 기준 · 조사 결과와 근거를 확인해 주세요.</p>
             </div>
 
+            <section className="inspector-card">
+              <dl className="space-y-3 text-sm">
+                <div><dt className="font-bold">1. 피해개요</dt><dd>{disaster} · {location}</dd></div>
+                <div><dt className="font-bold">2. 경작면적·농가 단위 피해율</dt><dd>경작면적 {formatArea(cultivationArea)}(신고) · 공식 피해율 산정 대기</dd></div>
+                <div><dt className="font-bold">3. 경작지별 피해상황</dt><dd>{formattedMeasured}</dd></div>
+                <div><dt className="font-bold">4. 가축 / 5. 농업시설</dt><dd>대상 여부와 소유·임차 구분 확인 대기</dd></div>
+                <div><dt className="font-bold">조사 근거</dt><dd>현장 사진 {photos.length}장</dd></div>
+                <div><dt className="font-bold">서명·동의</dt><dd>조사원과 피해 농가의 서명 확인 대기</dd></div>
+              </dl>
+            </section>
+
             <div className="callout-neutral gap-2.5 p-4">
-              <strong className="text-[16px] text-[var(--krds-text)]">홍길동 농가 · 노지감귤</strong>
-              <p className="text-[15px] text-[var(--krds-text)]">
-                과실 상처({checks.scar})와 낙과({checks.drop})를 확인했습니다. 현장 측정 면적은{" "}
-                {formattedMeasured}입니다.
-              </p>
+              <strong className="text-[16px] text-[var(--krds-text)]">{caseName}</strong>
+              <p className="text-[15px] text-[var(--krds-text)]">현장 측정 · {formattedMeasured}</p>
+              <p>과실 상처 · {checks.scar ?? "미확인"} / 낙과 · {checks.drop ?? "미확인"}</p>
               <p className="text-[14px] text-[var(--krds-text-2)]">
-                부패 의심({checks.rot})과 우박 관련성({causality})은 추가 확인이 필요합니다.
+                부패 의심({checks.rot ?? "미확인"})과 우박 관련성({causality})은 추가 확인이 필요합니다.
               </p>
               <div className="h-px bg-[var(--krds-border)]" />
               <p className="text-[13px] font-semibold text-[var(--krds-blue-dark)]">
-                연결 근거 &nbsp;E-13-01 · E-13-02 · E-13-03
+                연결 근거 · 현장 사진 {photos.length}장
               </p>
+            </div>
+
+            {/* 현장 연명 확인 (Figma 91:729 / 231:358) */}
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-[#b7e4c7] bg-[#eaf7ee] px-3.5 py-2.5 text-[12.5px]">
+              <span className="font-bold text-[#0b6e3a]">연명 확인: 조사원 · 피해 농업인</span>
+              <span className="rounded-full bg-white px-2.5 py-0.5 text-[11.5px] font-bold text-[#0b6e3a]">
+                서명 확인 대기
+              </span>
             </div>
 
             <div className="krds-info-box">
@@ -892,16 +1121,20 @@ export function InspectorWorkspace() {
               </p>
             </div>
 
+            <label className="block space-y-1.5">
+              <span className="text-sm font-bold">조사원 이름</span>
+              <input className="w-full rounded-xl border border-[var(--krds-border)] p-3" value={inspectorName}
+                maxLength={255} onChange={(event) => setInspectorName(event.target.value)} />
+            </label>
+            {deliveryError && <p role="alert" className="krds-warn-box">{deliveryError}</p>}
             <div className="space-y-2">
               <button
                 type="button"
                 className="design-button blue-primary full"
-                onClick={() => {
-                  setDelivered(true);
-                  setStep("submitted");
-                }}
+                onClick={sendResult}
+                disabled={pending || !photosAttached || !inspectorName.trim()}
               >
-                현장 결과 전달하기
+                {pending ? "현장 결과를 전달하는 중입니다" : "확인한 결과 전달하기"}
               </button>
               <button
                 type="button"
@@ -929,7 +1162,7 @@ export function InspectorWorkspace() {
               <dl>
                 <div>
                   <dt>신고번호</dt>
-                  <dd>JEJU-2026-0001</dd>
+                  <dd>{reportNumber}</dd>
                 </div>
                 <div>
                   <dt>현장 측정 면적</dt>
@@ -966,19 +1199,19 @@ export function InspectorWorkspace() {
           <>
             <div>
               <h1 className="screen-title">내가 남긴 조사 결과</h1>
-              <p className="support-text">조사 1팀 · 12월 13일</p>
+              <p className="support-text">현장 방문 결과</p>
             </div>
 
-            <div className="inspector-card">
+            {delivered ? <button type="button" onClick={() => setStep("submitted")} className="inspector-card text-left">
               <div className="flex items-center justify-between gap-2">
-                <strong className="text-[18px]">홍길동 농가</strong>
+                <strong className="text-[18px]">{caseName}</strong>
                 <span className="krds-pill blue">공무원 검토 대기</span>
               </div>
               <p className="text-[14px] text-[var(--krds-text-2)]">
-                남원읍 노지감귤 · 현장 {formattedMeasured}
+                {caseName} · 현장 {formattedMeasured}
               </p>
-              <p className="text-[12px] text-[var(--krds-muted)]">JEJU-2026-0001</p>
-            </div>
+              <p className="text-[12px] text-[var(--krds-muted)]">{reportNumber}</p>
+            </button> : <p className="inspector-card">아직 이번 방문에서 전달한 결과가 없어요.</p>}
 
             <div className="krds-info-box">
               <strong className="text-[14px]">검토 후 확정됩니다</strong>
@@ -987,7 +1220,7 @@ export function InspectorWorkspace() {
               </p>
             </div>
 
-            <Link href="/official" className="design-button blue-outline full">
+            <Link href={report ? `/official/reports/${report.id}` : "/official"} className="design-button blue-outline full">
               공무원 PC 조사대장 확인하기
             </Link>
           </>
@@ -1011,7 +1244,7 @@ export function InspectorWorkspace() {
             <button
               type="button"
               aria-current={step === "drafts" ? "page" : undefined}
-              onClick={() => setStep("drafts")}
+              onClick={() => goDrafts()}
             >
               <FigmaIcon
                 name={step === "drafts" ? "icon-checklist-blue" : "icon-checklist-muted"}

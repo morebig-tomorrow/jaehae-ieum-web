@@ -200,8 +200,66 @@ export type Supplement = {
   observationId: number;
   analysisId: number | null;
   reviewStatus: "PENDING" | "ACCEPTED" | "DEFERRED" | "NEEDS_REVIEW";
+  document?: {
+    aiSource?: string;
+    aiOpinion?: { change_summary?: string; recommendation?: string; disclaimer?: string };
+  } | null;
   createdAt: string;
   reviewedAt: string | null;
+};
+
+export type InspectionPlan = {
+  estimatedMinutes: number;
+  changeRequired: boolean;
+  afterDeadlineEvidence: boolean;
+  reviewRequiredAfterInspection: boolean;
+  source: string | null;
+  plan?: {
+    checklist?: {
+      item_id: string;
+      label: string;
+      input_type: string;
+      reason?: string;
+      damage_item_no?: number | null;
+    }[];
+    priority_reasons?: { description: string }[];
+  } | null;
+};
+
+export type InspectionChecklistResult = {
+  itemId: string;
+  label: string;
+  value: "MATCH" | "MISMATCH" | "CONFIRMED" | "NOT_CONFIRMED" | "NOT_APPLICABLE" | "UNABLE_TO_CONFIRM" | null;
+  measuredValue?: number | null;
+  measuredUnit?: string | null;
+  damageItemNo?: number | null;
+  memo?: string;
+};
+
+export type InspectionInput = {
+  inspectorName: string;
+  checklistResults: InspectionChecklistResult[];
+  inspectedDamageAreaM2: number | null;
+  relevanceNote: string;
+  itemResults: { damageItemNo: number; inspectedQuantity: DamageQuantity | null; evidenceIds: number[] }[];
+};
+
+export type InspectionDocument = {
+  id: number;
+  version: number;
+  confirmedAt: string | null;
+  content: {
+    inspection?: {
+      inspectedDamageAreaM2: number | null;
+      itemResults?: InspectionInput["itemResults"];
+      evidenceIds?: number[];
+    };
+    farmerEstimates?: { estimatedDamageAreaM2: number | null; observedAt?: string }[];
+    opinion?: { text: string; evidence_ids?: string[] }[];
+    officerOpinion?: string[];
+    unconfirmedItems?: { item_id?: string; label: string; damage_item_no?: number | null; reason?: string }[];
+    aiSource?: string;
+  };
 };
 
 export type Team = { id: number; name: string; availableMinutes: number; permittedRegions: string[] };

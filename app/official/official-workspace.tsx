@@ -8,6 +8,9 @@ import { PHOTO_DAMAGE_STYLE, type PhotoDamageStatus } from "../lib/photo-damage"
 import type { Allocation, Report, Team } from "../lib/types";
 import { AiAnalysisOverlay } from "../ui/ai-progress-overlay";
 import { FigmaIcon } from "../ui/figma-icon";
+import { useWithdrawnReportIds } from "../ui/report-manage-actions";
+import { KrdsStepper } from "./krds-stepper";
+import { OfficialSidebar, type OfficialNavTarget } from "./official-sidebar";
 import { DAMAGE_STYLE, JejuDamageMap, regionDamageLevel } from "./jeju-damage-map";
 
 type OfficialView =
@@ -16,6 +19,7 @@ type OfficialView =
   | "analytics"
   | "reports"
   | "reports-pending"
+  | "reports-withdrawn"
   | "case-detail"
   | "review-compare"
   | "review-draft"
@@ -67,16 +71,18 @@ function PhotoDamageLabel({ row }: { row: DemoCase }) {
 function CaseDetailsLink({
   row,
   openDemoCase,
+  view,
   className = "cursor-pointer font-bold text-[var(--krds-blue-dark)] hover:underline",
   children = row.reportNumber,
 }: {
   row: DemoCase;
   openDemoCase: () => void;
+  view?: "compare" | "ledger";
   className?: string;
   children?: ReactNode;
 }) {
   if (row.liveId != null && !row.virtual) {
-    return <Link href={`/official/reports/${row.liveId}`} className={className}>{children}</Link>;
+    return <Link href={`/official/reports/${row.liveId}${view ? `?view=${view}` : ""}`} className={className}>{children}</Link>;
   }
   return <button type="button" onClick={openDemoCase} className={className}>{children}</button>;
 }
@@ -154,37 +160,15 @@ function villageOf(location: string | null | undefined) {
   return location?.match(/\S+리(?=\s|$|\()/)?.[0] ?? null;
 }
 
-function KrdsStepper({ activeStep }: { activeStep: 1 | 2 | 3 | 4 }) {
-  const steps = ["신고 접수", "보완 검토", "조사팀 배치", "조사대장 확정"];
-  return (
-    <div className="krds-stepper" aria-label="행정 처리 단계">
-      {steps.map((label, idx) => {
-        const n = idx + 1;
-        const done = n < activeStep;
-        const active = n === activeStep;
-        return (
-          <div key={label} className="inline-flex items-center gap-3">
-            <span className={`krds-step ${done ? "done" : active ? "active" : ""}`}>
-              <span className="krds-step-dot">{done ? "✓" : n}</span>
-              {label}
-            </span>
-            {idx < steps.length - 1 && (
-              <span className={done ? "krds-step-line done" : "krds-step-line"} />
-            )}
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
 export function OfficialWorkspace({
   liveReports,
+  initialView = "dashboard",
   photoDamageByReport,
   teams = [],
   pendingSupplementReportIds = [],
 }: {
   liveReports: Report[];
+  initialView?: OfficialNavTarget;
   photoDamageByReport: Record<number, { status: PhotoDamageStatus; symptoms: string }>;
   teams?: Team[];
   pendingSupplementReportIds?: number[];
@@ -192,11 +176,12 @@ export function OfficialWorkspace({
   const [allocation, setAllocation] = useState<Allocation | null>(null);
   const [allocationError, setAllocationError] = useState<string | null>(null);
   const [allocationPending, startAllocation] = useTransition();
-  const [view, setView] = useState<OfficialView>("dashboard");
+  const [view, setView] = useState<OfficialView>(initialView);
   const [decision, setDecision] = useState<ReviewDecision>("accepted");
   const [allocationApproved, setAllocationApproved] = useState(false);
   const [ledgerConfirmed, setLedgerConfirmed] = useState(false);
   const [govSubmissionGenerated, setGovSubmissionGenerated] = useState(false);
+  const withdrawnIds = useWithdrawnReportIds();
   const [mapDisasterFilter, setMapDisasterFilter] = useState<MapDisasterFilter>("HAIL");
   const [mapStatusFilter, setMapStatusFilter] = useState<MapStatusFilter>("ALL");
   const [selectedMapRegion, setSelectedMapRegion] = useState<string>("남원읍");
@@ -235,6 +220,9 @@ export function OfficialWorkspace({
   const primaryCase = mergedCases.find((c) => !c.virtual) ?? mergedCases[0] ?? SEED_CASES[0];
   const totalCases = mergedCases.length;
   const pendingCases = mergedCases.filter((c) => c.reviewTone === "amber");
+  const reviewCase = pendingCases[0] ?? primaryCase;
+  const ledgerCase = liveReports.find(({ status }) => status === "INSPECTED" || status === "CONFIRMED");
+  const withdrawnCases = mergedCases.filter((c) => c.liveId != null && withdrawnIds.includes(c.liveId));
   const REGION_STATS = regionStats(mergedCases);
   const topRegion = REGION_STATS.toSorted((a, b) => b.count - a.count)[0];
   const regionSummary = REGION_STATS.map((r) => `${r.region} ${r.count}`).join(" · ");
@@ -278,7 +266,13 @@ export function OfficialWorkspace({
   const activeNav = (() => {
     if (view === "dashboard") return "dashboard";
     if (view === "map" || view === "analytics") return "map";
-    if (view === "reports" || view === "reports-pending" || view === "case-detail") return "reports";
+    if (
+      view === "reports" ||
+      view === "reports-pending" ||
+      view === "reports-withdrawn" ||
+      view === "case-detail"
+    )
+      return "reports";
     if (view === "review-compare" || view === "review-draft" || view === "review-result")
       return "review";
     if (
@@ -303,6 +297,8 @@ export function OfficialWorkspace({
         return "홈 > 행정 업무 > 신고 관리";
       case "reports-pending":
         return "홈 > 행정 업무 > 신고 관리 · 상태별 보기";
+      case "reports-withdrawn":
+        return "홈 > 행정 업무 > 신고 관리 · 수정·취하 이력";
       case "case-detail":
         return `홈 > 행정 업무 > 신고 상세 · ${primaryCase.reportNumber}`;
       case "review-compare":
@@ -329,51 +325,6 @@ export function OfficialWorkspace({
     }
   })();
 
-  const navItems = [
-    {
-      key: "dashboard",
-      label: "대시보드",
-      target: "dashboard" as OfficialView,
-      icon: "icon-clock-muted",
-      activeIcon: "icon-clock-blue",
-    },
-    {
-      key: "map",
-      label: "피해 지도 현황",
-      target: "map" as OfficialView,
-      icon: "icon-pin-slate",
-      activeIcon: "icon-pin-blue",
-    },
-    {
-      key: "reports",
-      label: "신고 목록",
-      target: "reports" as OfficialView,
-      icon: "icon-file-muted",
-      activeIcon: "icon-file-blue",
-    },
-    {
-      key: "review",
-      label: "보완 검토",
-      target: "review-compare" as OfficialView,
-      icon: "icon-gallery-muted",
-      activeIcon: "icon-gallery-blue",
-    },
-    {
-      key: "allocation",
-      label: "조사팀 배치",
-      target: "allocation" as OfficialView,
-      icon: "icon-calendar-muted",
-      activeIcon: "icon-calendar-blue",
-    },
-    {
-      key: "ledger",
-      label: "조사대장",
-      target: "ledger-draft" as OfficialView,
-      icon: "icon-checklist-muted",
-      activeIcon: "icon-checklist-blue",
-    },
-  ] as const;
-
   const decisionMeta: Record<ReviewDecision, { title: string; desc: string }> = {
     "extra-check": {
       title: "추가 확인을 기록했습니다",
@@ -391,43 +342,14 @@ export function OfficialWorkspace({
 
   return (
     <div className="official-shell">
-      <aside className="official-sidebar" aria-label="공무원 행정 업무 메뉴">
-        <Link href="/" className="official-sidebar-brand">
-          <FigmaIcon name="brand" size={30} />
-          <span>재해이음</span>
-        </Link>
-        <p className="official-sidebar-label">행정 업무 시스템</p>
-        <nav className="official-nav-list flex flex-col gap-1">
-          {navItems.map((item) => {
-            const isActive = activeNav === item.key;
-            return (
-              <button
-                key={item.key}
-                type="button"
-                onClick={() => (item.target === "allocation" ? openAllocation() : setView(item.target))}
-                className={isActive ? "official-nav-item active" : "official-nav-item"}
-              >
-                <FigmaIcon name={isActive ? item.activeIcon : item.icon} size={20} />
-                <span>{item.label}</span>
-              </button>
-            );
-          })}
-        </nav>
-
-        <div className="mt-auto hidden pt-6 md:flex md:flex-col md:gap-2">
-          <Link
-            href="/inspector"
-            className="official-nav-item text-[13px] text-[var(--krds-muted)]"
-          >
-            <FigmaIcon name="icon-pin-slate" size={18} />
-            현장조사 모바일 보기
-          </Link>
-          <Link href="/" className="official-nav-item text-[13px] text-[var(--krds-muted)]">
-            <FigmaIcon name="icon-arrow-left" size={18} />
-            역할 선택으로 이동
-          </Link>
-        </div>
-      </aside>
+      <OfficialSidebar
+        activeNav={activeNav}
+        onNavigate={(target) => {
+          if (target === "allocation") openAllocation();
+          else if (target === "review-compare" && pendingCases.length) setView("reports-pending");
+          else setView(target);
+        }}
+      />
 
       <main className="official-main">
         <AiAnalysisOverlay open={allocationPending && view === "allocation"} preset="allocation" />
@@ -444,7 +366,7 @@ export function OfficialWorkspace({
               <p>들어온 신고, 추가 자료 검토, 조사 배치를 한곳에서 확인합니다.</p>
             </div>
 
-            <div className="kpi-grid">
+            <div className="kpi-grid official-dashboard-kpis">
               <div className="kpi-card">
                 <span className="kpi-label">전체 신고</span>
                 <strong className="kpi-value">{totalCases}건</strong>
@@ -471,23 +393,24 @@ export function OfficialWorkspace({
               <div className="krds-info-box justify-center">
                 <strong className="text-[16px] text-[var(--krds-text)]">오늘 먼저 볼 신고</strong>
                 <p className="text-[15px] font-bold text-[var(--krds-text)]">
-                  {primaryCase.reportNumber} &nbsp;·&nbsp;{" "}
-                  {primaryCase.regionCrop.replace(" · ", " ")}
+                  {reviewCase.reportNumber} &nbsp;·&nbsp;{" "}
+                  {reviewCase.regionCrop.replace(" · ", " ")}
                 </p>
                 <p className="text-[14px] text-[var(--krds-text-2)]">
-                  추가 관찰 사진 3장 · 최초 신고와 비교 필요
+                  {pendingCases.length ? "보완 자료 검토 대기 · 최초 신고와 비교 필요" : "신고 원본과 처리 상태 확인"}
                 </p>
               </div>
               <div className="kpi-card justify-between gap-3 bg-[var(--krds-surface)]">
                 <strong className="text-[16px] text-[var(--krds-text)]">다음 업무</strong>
-                <button
-                  type="button"
+                <CaseDetailsLink
+                  row={reviewCase}
+                  view="compare"
                   className="design-button blue-primary w-full"
-                  onClick={() => setView("review-compare")}
+                  openDemoCase={() => setView("review-compare")}
                 >
                   <FigmaIcon name="icon-gallery-white" size={18} />
                   추가 자료 검토하기
-                </button>
+                </CaseDetailsLink>
               </div>
             </div>
 
@@ -500,7 +423,7 @@ export function OfficialWorkspace({
               </div>
 
               <div className="krds-table-wrap">
-                <table className="krds-table">
+                <table className="krds-table official-dashboard-preview">
                   <thead>
                     <tr>
                       <th>신고번호</th>
@@ -513,7 +436,7 @@ export function OfficialWorkspace({
                     </tr>
                   </thead>
                   <tbody>
-                    {[primaryCase, ...mergedCases.filter((c) => c !== primaryCase)].slice(0, 5).map((row) => (
+                    {[primaryCase, ...mergedCases.filter((c) => c !== primaryCase)].slice(0, 3).map((row) => (
                       <tr key={row.reportNumber}>
                         <td>
                           <CaseDetailsLink row={row} openDemoCase={() => setView("case-detail")} />
@@ -607,11 +530,11 @@ export function OfficialWorkspace({
                 <span className="kpi-sub">{regionSummary}</span>
               </div>
               <div className="kpi-card">
-                <span className="kpi-label text-[#dc2626]!">피해 집중 구역</span>
+                <span className="kpi-label text-[#dc2626]!">접수 집중 구역</span>
                 <strong className="kpi-value text-[#dc2626]!">
                   {topRegion.region} {topRegion.count}건
                 </strong>
-                <span className="kpi-sub">전체 접수의 {topRegion.percent}% 집중 ({topRegion.level})</span>
+                <span className="kpi-sub">시연 접수 중 {topRegion.percent}%</span>
               </div>
               <div className="kpi-card">
                 <span className="kpi-label amber">보완 자료 검토 대기</span>
@@ -795,7 +718,7 @@ export function OfficialWorkspace({
                         <dd className="text-[13px]! font-medium!"><PhotoDamageLabel row={selectedMapCase} /></dd>
                       </div>
                       <div>
-                        <dt className="text-[13px]!">현장 배정</dt>
+                        <dt className="text-[13px]!">추천 배정</dt>
                         <dd className="text-[13px]! font-medium!">{selectedMapCase.teamLabel}</dd>
                       </div>
                     </dl>
@@ -810,14 +733,15 @@ export function OfficialWorkspace({
                       <FigmaIcon name="icon-file-white" size={16} />
                       사건 상세 열기
                     </CaseDetailsLink>
-                    <button
-                      type="button"
+                    <CaseDetailsLink
+                      row={selectedMapCase}
+                      view="compare"
                       className="design-button blue-outline text-[14px]"
-                      onClick={() => setView("review-compare")}
+                      openDemoCase={() => setView("review-compare")}
                     >
                       <FigmaIcon name="icon-gallery-blue" size={16} />
                       보완 자료 비교
-                    </button>
+                    </CaseDetailsLink>
                   </div>
                 </section>
 
@@ -866,258 +790,64 @@ export function OfficialWorkspace({
 
         {/* 19 · 공무원 / 피해 원인·통계 분석 & 정부 지원 상신 (217:702) */}
         {view === "analytics" && (() => {
-          const openFieldCount = mergedCases.filter((c) => c.regionCrop.includes("노지감귤")).length;
-          const houseCount = mergedCases.filter((c) => c.regionCrop.includes("하우스")).length;
-          const radishCount = Math.max(0, totalCases - openFieldCount - houseCount);
-          const pctOf = (count: number) => (totalCases > 0 ? Math.round((count / totalCases) * 100) : 0);
-          const openFieldPct = pctOf(openFieldCount);
-          const housePct = pctOf(houseCount);
-          const radishPct = Math.max(0, 100 - openFieldPct - housePct);
-          const cropRows = [
-            {
-              name: "노지감귤 (남원읍·표선면 집중)",
-              count: openFieldCount,
-              pct: openFieldPct,
-              color: "#de3412",
-            },
-            {
-              name: "하우스감귤 (비닐 파손 동반)",
-              count: houseCount,
-              pct: housePct,
-              color: "#d63d4a",
-            },
-            {
-              name: "월동무 (성산읍 집중)",
-              count: radishCount,
-              pct: radishPct,
-              color: "#256ef4",
-            },
-          ];
-          const highRateCount = Math.max(1, Math.round(totalCases * 0.39));
-          const midRateCount = Math.max(1, Math.round(totalCases * 0.47));
-          const lowRateCount = Math.max(0, totalCases - highRateCount - midRateCount);
-          const insuredCount = Math.round(totalCases * 0.58);
-          const uninsuredCount = Math.max(0, totalCases - insuredCount);
+          const cropCounts = new Map<string, number>();
+          const submitted = liveReports.filter(({ status }) => status !== "DRAFT");
+          for (const report of submitted) {
+            const crop = report.cropType ?? "작물 미확인";
+            cropCounts.set(crop, (cropCounts.get(crop) ?? 0) + 1);
+          }
+          const withArea = submitted.filter(({ initialDamageAreaM2 }) => initialDamageAreaM2 != null);
+          const area = withArea.reduce((sum, report) => sum + (report.initialDamageAreaM2 ?? 0), 0);
+          const statusCount = { observed: 0, suspected: 0 };
+          for (const report of submitted) {
+            const status = photoDamageByReport[report.id]?.status;
+            if (status === "OBSERVED") statusCount.observed++;
+            if (status === "SUSPECTED") statusCount.suspected++;
+          }
 
           return (
             <>
-              <div className="flex flex-wrap items-start justify-between gap-4">
-                <div className="official-title-block">
+              <div className="flex flex-wrap items-start justify-between gap-3 official-title-block">
+                <div>
                   <h1>피해 원인 · 통계 분석 및 정부 지원 상신</h1>
-                  <p>
-                    제주 피해 지도({totalCases}건 · 1,650ha+) 데이터를 원인·작물·피해율별로 집계해
-                    농식품부·행안부 복구계획 상신안을 자동 생성합니다.
-                  </p>
+                  <p>접수된 신고의 작물, 신고인 추정 면적, AI 사진 관찰 결과를 비교합니다.</p>
                 </div>
-                <button
-                  type="button"
-                  className="design-button border border-[var(--krds-border)] bg-[var(--krds-bg)]"
-                  onClick={() => setView("map")}
-                >
-                  ← 제주 피해 지도
-                </button>
+                <button type="button" className="design-button" onClick={() => setView("map")}>← 제주 피해 지도</button>
               </div>
-
               <div className="kpi-grid">
-                <div className="kpi-card">
-                  <span className="kpi-label text-[#0b50d0]!">국가 지원 기준 판정</span>
-                  <strong className="kpi-value">1,650ha+</strong>
-                  <span className="kpi-sub">우박 30ha 기준 초과 · 국고 지원 충족</span>
-                </div>
-                <div className="kpi-card">
-                  <span className="kpi-label text-[#de3412]!">예상 국고 복구비 (2026)</span>
-                  <strong className="kpi-value">약 5.8억 원</strong>
-                  <span className="kpi-sub">과수 농약대 333원/㎡ · 대파대 1,614원/㎡</span>
-                </div>
-                <div className="kpi-card">
-                  <span className="kpi-label amber">보험 · 중복 제외 분류</span>
-                  <strong className="kpi-value">
-                    가입 {insuredCount} · 미가입 {uninsuredCount}
-                  </strong>
-                  <span className="kpi-sub">중복 배제 자동 분류 · 생계비 예외 적용</span>
-                </div>
-                <div className="kpi-card">
-                  <span className="kpi-label green">정부 지원 상신 준비</span>
-                  <strong className="kpi-value">4 / 4종 완료</strong>
-                  <span className="kpi-sub">NDMS 집계 · 단가표 · 수매 · 융자 건의</span>
-                </div>
+                <div className="kpi-card"><span className="kpi-label">피해 신고</span><strong className="kpi-value">{submitted.length}건</strong></div>
+                <div className="kpi-card"><span className="kpi-label">신고인 추정 면적 합계</span><strong className="kpi-value">{formatArea(withArea.length ? area : null)}</strong><p className="kpi-sub">면적 기재 {withArea.length}건 기준</p></div>
+                <div className="kpi-card"><span className="kpi-label">AI 사진 피해 징후</span><strong className="kpi-value">관찰 {statusCount.observed}건</strong><p className="kpi-sub">의심 {statusCount.suspected}건</p></div>
+                <div className="kpi-card"><span className="kpi-label">지원 기준 · 예상 복구비</span><strong className="kpi-value">미확인</strong><p className="kpi-sub">확정 피해물량 및 지원 검토 자료 필요</p></div>
               </div>
-
-              <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_476px]">
-                {/* 좌측 통계 열 */}
-                <div className="flex flex-col gap-4">
-                  <section className="kpi-card gap-3 p-5">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <h2 className="text-[16px] font-bold text-[var(--krds-text)]">
-                        재해 원인 및 확산 패턴 분석
-                      </h2>
-                      <span className="rounded bg-[#ecf2fe] px-2.5 py-1 text-[11.5px] font-bold text-[#0b50d0]">
-                        기상청 레이더 · 현장조사 연계
-                      </span>
-                    </div>
-                    <div className="space-y-1.5 rounded-lg bg-[#f4f5f6] px-4 py-3 text-[12.5px] leading-relaxed">
-                      <p className="font-bold text-[var(--krds-text)]">
-                        • 직접 원인: 2026년 12월 6일 서귀포 동부권(남원·표선·성산) 국지성 대형 우박 1시간 집중 낙하
-                      </p>
-                      <p className="text-[var(--krds-text-2)]">
-                        • 2차 확산: 수확기 노지감귤 과피 타박 후 5일 내 변색·부패·낙과 진행(+800㎡ 추가 신고) 및 하우스 비닐 파손 동시 발생
-                      </p>
-                    </div>
+              <div className="grid items-start gap-4 lg:grid-cols-[1.25fr_1fr]">
+                <div className="grid gap-4">
+                  <section className="kpi-card">
+                    <h2 className="section-heading">재해 원인 및 확산 패턴 확인</h2>
+                    <p className="support-text">사진으로 확인한 징후와 신고인 추정은 증거 자료로 표시하며, 재해 원인과 확산 범위는 현장 결과를 확인합니다.</p>
                   </section>
-
-                  <section className="kpi-card flex-1 gap-4 p-5">
-                    <h2 className="text-[15.5px] font-bold text-[var(--krds-text)]">
-                      작물별 피해 분포 (전체 {totalCases}건 · 1,650ha 기준)
-                    </h2>
-
-                    <div className="space-y-3.5">
-                      {cropRows.map((row) => (
-                        <div key={row.name} className="space-y-1.5">
-                          <div className="flex items-baseline justify-between gap-2 text-[12.5px]">
-                            <strong className="text-[var(--krds-text)]">{row.name}</strong>
-                            <span className="text-[var(--krds-text-2)]">
-                              {row.count}건 · {row.pct}%
-                            </span>
-                          </div>
-                          <div className="h-[9px] overflow-hidden rounded bg-[#e6e8ea]">
-                            <div
-                              className="h-full rounded transition-all"
-                              style={{ width: `${Math.min(100, Math.max(6, row.pct))}%`, background: row.color }}
-                            />
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-
-                    <hr className="border-[var(--krds-divider)]" />
-
-                    <h3 className="text-[15px] font-bold text-[var(--krds-text)]">
-                      농가 피해율 구간별 지원 적격 자동 분류
-                    </h3>
-                    <div className="grid gap-2.5 sm:grid-cols-3">
-                      <div className="rounded-lg bg-[#fdece8] p-3">
-                        <p className="text-[11.5px] font-bold text-[#b42318]">피해율 50% 이상</p>
-                        <p className="mt-1 text-[16px] font-bold text-[var(--krds-text)]">
-                          {highRateCount}건 (39%)
-                        </p>
-                        <p className="mt-1 text-[11px] leading-snug text-[var(--krds-text-2)]">
-                          복구비 + 정책자금 2년 감면 + 생계비
-                        </p>
-                      </div>
-                      <div className="rounded-lg bg-[#ecf2fe] p-3">
-                        <p className="text-[11.5px] font-bold text-[#0b50d0]">피해율 30~49%</p>
-                        <p className="mt-1 text-[16px] font-bold text-[var(--krds-text)]">
-                          {midRateCount}건 (47%)
-                        </p>
-                        <p className="mt-1 text-[11px] leading-snug text-[var(--krds-text-2)]">
-                          복구비 + 정책자금 1년 감면 + 1.8% 융자
-                        </p>
-                      </div>
-                      <div className="rounded-lg bg-[#f4f5f6] p-3">
-                        <p className="text-[11.5px] font-bold text-[var(--krds-text-2)]">피해율 30% 미만</p>
-                        <p className="mt-1 text-[16px] font-bold text-[var(--krds-text)]">
-                          {lowRateCount}건 (14%)
-                        </p>
-                        <p className="mt-1 text-[11px] leading-snug text-[var(--krds-text-2)]">
-                          국가 지원 원칙 제외 · 사유 안내 대상
-                        </p>
-                      </div>
-                    </div>
-                  </section>
-                </div>
-
-                {/* 우측 정부 지원제도 상신 · 복구계획 초안 */}
-                <section className="kpi-card gap-3 p-5">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h2 className="text-[16px] font-bold text-[var(--krds-text)]">
-                      중앙정부 지원 상신 초안 (AX)
-                    </h2>
-                    <span className="rounded bg-[#e8f5e9] px-2.5 py-1 text-[11.5px] font-bold text-[#0b6e3a]">
-                      농식품부 · 행안부 제출용
-                    </span>
-                  </div>
-                  <p className="text-[12.5px] leading-relaxed text-[var(--krds-text-2)]">
-                    농민 신고·현장조사·2026 단가 데이터를 하나로 취합해 정부 지원 건의서와 NDMS
-                    복구계획을 자동 구성합니다.
-                  </p>
-
-                  <div className="flex flex-wrap items-center justify-between gap-1 rounded-lg bg-[#f4f5f6] px-3 py-2.5 text-[11.5px]">
-                    <span className="font-bold text-[#0b6e3a]">1. 서귀포시 집계 (완료)</span>
-                    <span className="text-[#8a949e]">→</span>
-                    <span className="font-bold text-[#0b50d0]">
-                      {govSubmissionGenerated ? "2. 제주도 취합 (완료)" : "2. 제주도 취합 (진행)"}
-                    </span>
-                    <span className="text-[#8a949e]">→</span>
-                    <span className={govSubmissionGenerated ? "font-bold text-[#0b50d0]" : "text-[#58616a]"}>
-                      {govSubmissionGenerated ? "3. 중앙부처 상신 (준비됨)" : "3. 중앙부처 상신"}
-                    </span>
-                  </div>
-
-                  <div className="space-y-2">
-                    {[
-                      {
-                        title: "NDMS 사유재산 피해 집계표",
-                        desc: `${totalCases}건 지번별 피해물량 · 농작물재해보험 중복 배제 반영 완료`,
-                        tag: "자동 생성",
-                      },
-                      {
-                        title: "2026 복구비 국고 요청 산출서",
-                        desc: "과수 농약대(333원/㎡)·대파대(1,614원/㎡) 기준 약 5.8억 원",
-                        tag: "단가 적용",
-                      },
-                      {
-                        title: "감귤 시장격리(가공용 수매) 건의",
-                        desc: "상품성 상실 노지감귤 수매 및 산지 폐기 별도 지원 요청",
-                        tag: "제주 특화",
-                      },
-                      {
-                        title: "정책자금 감면 · 경영자금 요청",
-                        desc: "피해율 30%/50% 구간별 1~2년 감면 및 1.8% 융자 대상 명단",
-                        tag: "금융 연계",
-                      },
-                    ].map((doc) => (
-                      <div
-                        key={doc.title}
-                        className="flex items-center justify-between gap-3 rounded-lg border border-[#d8dce0] bg-white px-3 py-2.5"
-                      >
-                        <div className="min-w-0 flex-1">
-                          <p className="text-[12.5px] font-bold text-[var(--krds-text)]">{doc.title}</p>
-                          <p className="mt-0.5 text-[11.5px] text-[#58616a]">{doc.desc}</p>
-                        </div>
-                        <span className="shrink-0 rounded bg-[#ecf2fe] px-2 py-1 text-[11px] font-bold text-[#0b50d0]">
-                          {doc.tag}
-                        </span>
+                  <section className="kpi-card">
+                    <h2 className="section-heading">작물별 피해 신고 분포</h2>
+                    {[...cropCounts.entries()].sort((a, b) => b[1] - a[1]).map(([crop, count]) => (
+                      <div key={crop} className="space-y-1">
+                        <p className="flex justify-between gap-2 text-sm"><strong>{crop}</strong><span>{count}건</span></p>
+                        <progress className="h-2 w-full accent-[var(--krds-blue)]" aria-label={crop} value={count} max={submitted.length} />
                       </div>
                     ))}
-                  </div>
-
-                  {govSubmissionGenerated && (
-                    <div className="rounded-lg border border-[#b7e4c7] bg-[#eaf7ee] px-3 py-2.5 text-[12px] font-medium text-[#0b6e3a]">
-                      복구계획 상신안 4종 초안이 생성되었습니다. 담당 부서 결재 후 제주특별자치도 및
-                      중앙부처(NDMS)로 제출할 수 있습니다.
-                    </div>
-                  )}
-
-                  <div className="rounded-lg border border-[#f2d27a] bg-[#fff8e1] px-3 py-2.5 text-[11.5px] leading-relaxed text-[#5d4600]">
-                    최종 국고 지원 규모와 특별 지원 여부는 제주특별자치도 취합 및 농식품부·행안부 합동
-                    심의를 거쳐 확정됩니다.
-                  </div>
-
-                  <div className="mt-auto flex gap-2.5 pt-1">
-                    <button
-                      type="button"
-                      className="design-button blue-primary flex-1 text-[13.5px]"
-                      onClick={() => setGovSubmissionGenerated(true)}
-                    >
-                      {govSubmissionGenerated ? "상신안 초안 생성 완료 ✓" : "정부 복구계획 상신안 생성"}
-                    </button>
-                    <button
-                      type="button"
-                      className="design-button border border-[#58616a] bg-white px-4 text-[13.5px]"
-                      onClick={() => setView("ledger-draft")}
-                    >
-                      조사대장
-                    </button>
+                    {submitted.length === 0 && <p className="support-text">집계할 신고가 없습니다.</p>}
+                  </section>
+                </div>
+                <section className="kpi-card gap-3">
+                  <h2 className="section-heading">중앙정부 지원 상신 초안</h2>
+                  <dl className="space-y-2 text-sm">
+                    {[["피해 신고 집계", `${submitted.length}건`], ["현장 확인 피해물량", "확정 자료 필요"], ["보험 및 중복 지원", "담당자 확인 필요"], ["지원 요청 금액", "미확인"]].map(([label, value]) => (
+                      <div className="krds-info-box flex-row! justify-between gap-2" key={label}><dt>{label}</dt><dd>{value}</dd></div>
+                    ))}
+                  </dl>
+                  {govSubmissionGenerated && <div role="status" className="krds-info-box">접수 {submitted.length}건을 집계했습니다. 현장 확정 자료와 보험 정보는 추가 확인이 필요합니다.</div>}
+                  <div className="flex flex-wrap gap-2">
+                    <button type="button" className="design-button blue-primary" disabled={!submitted.length} onClick={() => setGovSubmissionGenerated(true)}>상신 검토용 요약 만들기</button>
+                    <button type="button" className="design-button blue-outline" onClick={() => setView("ledger-draft")}>조사대장</button>
                   </div>
                 </section>
               </div>
@@ -1125,15 +855,23 @@ export function OfficialWorkspace({
           );
         })()}
 
-        {/* 02 & 03 · 신고 목록 / 보완 검토 대기 (89:250, 89:385) */}
-        {(view === "reports" || view === "reports-pending") && (
+        {/* 02 & 03 · 신고 목록 / 보완 검토 대기 / 수정·취하 (89:250, 89:385) */}
+        {(view === "reports" || view === "reports-pending" || view === "reports-withdrawn") && (
           <>
             <div className="official-title-block">
-              <h1>{view === "reports-pending" ? "보완 검토 대기" : "피해 신고 목록"}</h1>
+              <h1>
+                {view === "reports-pending"
+                  ? "보완 검토 대기"
+                  : view === "reports-withdrawn"
+                    ? "수정 · 취하 이력"
+                    : "피해 신고 목록"}
+              </h1>
               <p>
                 {view === "reports-pending"
                   ? "추가 사진과 관찰 내용이 들어온 신고를 확인하세요."
-                  : `신고번호와 권역, 각 단계의 처리 상태를 확인합니다. (총 ${totalCases}건)`}
+                  : view === "reports-withdrawn"
+                    ? "농업인이 접수·검토 대기 단계에서 수정하거나 취하한 신고 내역입니다."
+                    : `피해 신고 ${totalCases}건 · 신고번호를 선택해 상세 기록과 후속 업무를 확인하세요.`}
               </p>
             </div>
 
@@ -1162,6 +900,17 @@ export function OfficialWorkspace({
               </button>
               <button
                 type="button"
+                onClick={() => setView("reports-withdrawn")}
+                className={
+                  view === "reports-withdrawn"
+                    ? "design-button blue-primary"
+                    : "design-button border border-[var(--krds-border)] bg-[var(--krds-bg)]"
+                }
+              >
+                수정 · 취하 ({withdrawnCases.length}건)
+              </button>
+              <button
+                type="button"
                 onClick={openAllocation}
                 className="design-button border border-[var(--krds-border)] bg-[var(--krds-bg)]"
               >
@@ -1183,24 +932,47 @@ export function OfficialWorkspace({
                   </tr>
                 </thead>
                 <tbody>
-                  {(view === "reports-pending"
-                    ? mergedCases.filter((c) => c.reviewTone === "amber")
-                    : mergedCases
-                  ).map((row) => (
-                    <tr key={row.reportNumber}>
-                      <td>
-                        <CaseDetailsLink row={row} openDemoCase={() => setView("case-detail")} />
-                      </td>
-                      <td>{row.regionCrop}</td>
-                      <td>{row.reportedDate}</td>
-                      <td>{row.estimatedArea}</td>
-                      <td><PhotoDamageLabel row={row} /></td>
-                      <td>
-                        <span className={`krds-pill ${row.reviewTone}`}>{row.reviewLabel}</span>
-                      </td>
-                      <td>{row.assignmentLabel}</td>
-                    </tr>
-                  ))}
+                  {(() => {
+                    const rows =
+                      view === "reports-pending"
+                        ? mergedCases.filter((c) => c.reviewTone === "amber")
+                        : view === "reports-withdrawn"
+                          ? withdrawnCases
+                          : mergedCases;
+                    if (rows.length === 0) {
+                      return (
+                        <tr>
+                          <td colSpan={7} className="py-8 text-center text-[14px] text-[var(--krds-muted)]">
+                            {view === "reports-withdrawn"
+                              ? "수정 또는 취하된 신고 이력이 없습니다."
+                              : "표시할 신고가 없습니다."}
+                          </td>
+                        </tr>
+                      );
+                    }
+                    return rows.map((row) => {
+                      const isWithdrawn = row.liveId != null && withdrawnIds.includes(row.liveId);
+                      return (
+                        <tr key={row.reportNumber}>
+                          <td>
+                            <CaseDetailsLink row={row} openDemoCase={() => setView("case-detail")} />
+                          </td>
+                          <td>{row.regionCrop}</td>
+                          <td>{row.reportedDate}</td>
+                          <td>{row.estimatedArea}</td>
+                          <td><PhotoDamageLabel row={row} /></td>
+                          <td>
+                            {isWithdrawn ? (
+                              <span className="krds-pill bg-[#fff5f5]! text-[#b42318]!">신고 취하</span>
+                            ) : (
+                              <span className={`krds-pill ${row.reviewTone}`}>{row.reviewLabel}</span>
+                            )}
+                          </td>
+                          <td>{isWithdrawn ? "배정 제외" : row.assignmentLabel}</td>
+                        </tr>
+                      );
+                    });
+                  })()}
                 </tbody>
               </table>
             </div>
@@ -1214,25 +986,12 @@ export function OfficialWorkspace({
               </div>
             )}
 
-            <div className="flex flex-wrap gap-3">
-              {view === "reports-pending" ? (
-                <button
-                  type="button"
-                  className="design-button blue-primary"
-                  onClick={() => setView("review-compare")}
-                >
-                  비교 자료 확인하기
-                </button>
-              ) : (
-                <CaseDetailsLink
-                  row={primaryCase}
-                  className="design-button blue-primary"
-                  openDemoCase={() => setView("case-detail")}
-                >
-                  첫 번째 신고 열기
-                </CaseDetailsLink>
-              )}
-              {view === "reports-pending" && (
+            {view === "reports-pending" && (
+              <div className="flex flex-wrap gap-3">
+                {pendingCases[0] && (
+                  <CaseDetailsLink row={pendingCases[0]} view="compare" className="design-button blue-primary"
+                    openDemoCase={() => setView("review-compare")}>비교 자료 확인하기</CaseDetailsLink>
+                )}
                 <button
                   type="button"
                   className="design-button border border-[var(--krds-border)] bg-[var(--krds-bg)]"
@@ -1240,8 +999,8 @@ export function OfficialWorkspace({
                 >
                   전체 사례로 돌아가기
                 </button>
-              )}
-            </div>
+              </div>
+            )}
           </>
         )}
 
@@ -1254,21 +1013,29 @@ export function OfficialWorkspace({
                 <span className="krds-pill neutral">
                   {allocationApproved ? "현장 배정 완료" : "현장 배정 대기"}
                 </span>
+                <span className="krds-pill neutral gap-1">
+                  <FigmaIcon name="icon-calendar-muted" size={14} />
+                  변경 이력: 수정·취하 없음
+                </span>
               </div>
-              <h1>남원읍 노지감귤 우박 피해</h1>
-              <p>신고인 홍길동 · 12월 6일 우박 발생 · 12월 7일 최초 신고</p>
+              <h1>남원읍 노지감귤 외 1건 우박 피해 (2 / 10건)</h1>
+              <p>
+                피해자 홍길동(본인 · 세대주 · 가족 3명) · 농업경영체 등록(일치) · 재해보험 미가입 ·
+                개인정보 동의 완료
+              </p>
             </div>
+            <KrdsStepper activeStep={2} />
 
             <div className="kpi-grid kpi-grid-3">
               <div className="kpi-card">
                 <span className="kpi-label muted">전체 경작 면적</span>
                 <strong className="kpi-value">3,300㎡</strong>
-                <span className="kpi-sub">신고서에 기재된 농지 면적</span>
+                <span className="kpi-sub">피해 1: 3,300㎡ · 피해 2: 1,650㎡ (2필지)</span>
               </div>
               <div className="kpi-card">
                 <span className="kpi-label">최초 농민 추정</span>
                 <strong className="kpi-value">1,000㎡</strong>
-                <span className="kpi-sub">12월 7일 · 원본 보존</span>
+                <span className="kpi-sub">12월 7일 · 피해 1(1,000㎡) · 피해 2(650㎡)</span>
               </div>
               <div className="kpi-card">
                 <span className="kpi-label amber">추가 농민 추정</span>
@@ -1624,6 +1391,11 @@ export function OfficialWorkspace({
             <KrdsStepper activeStep={3} />
 
             {allocationError && <p className="krds-warn-box text-[14px]">{allocationError}</p>}
+            {!allocation && !allocationPending && (
+              <button type="button" className="design-button blue-outline self-start" onClick={openAllocation}>
+                {allocationError ? "배치안 다시 만들기" : "추천 배치안 만들기"}
+              </button>
+            )}
 
             <div className="kpi-grid">
               <div className="kpi-card">
@@ -1858,6 +1630,7 @@ export function OfficialWorkspace({
         {/* 14 · 조사대장 초안 (89:1518) */}
         {view === "ledger-draft" && (
           <>
+            {ledgerCase && <Link href={`/official/reports/${ledgerCase.id}?view=ledger`} className="design-button blue-primary self-start">등록된 현장 결과의 조사대장 열기</Link>}
             <div className="official-title-block">
               <h1>농업피해 조사대장 초안</h1>
               <p>현장 사진과 직접 측정값을 기반으로 작성된 조사대장 초안입니다. 담당자가 검토한 뒤 확정합니다.</p>
@@ -1896,7 +1669,7 @@ export function OfficialWorkspace({
                   <tr>
                     <td className="font-bold">농지와 작물</td>
                     <td>일치</td>
-                    <td>현장 사진 E-13-01</td>
+                    <td>밭 전경 E-13-02</td>
                     <td>
                       <span className="krds-pill green">확인됨</span>
                     </td>
@@ -1904,7 +1677,7 @@ export function OfficialWorkspace({
                   <tr>
                     <td className="font-bold">과실 상처·낙과</td>
                     <td>관찰됨</td>
-                    <td>현장 사진 E-13-02</td>
+                    <td>과실 E-13-01 · 낙과 E-13-03</td>
                     <td>
                       <span className="krds-pill green">확인됨</span>
                     </td>
@@ -1927,6 +1700,18 @@ export function OfficialWorkspace({
                   </tr>
                 </tbody>
               </table>
+            </div>
+
+            {/* 법정 필수 검증 (행안부·농식품부, Figma 89:1518 / 234:728) */}
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--krds-blue-border)] bg-[var(--krds-blue-soft)] px-4 py-3">
+              <strong className="text-[13.5px] font-bold text-[var(--krds-blue-dark)]">
+                법정 필수 검증 (행안부·농식품부)
+              </strong>
+              <div className="flex flex-wrap gap-2">
+                <span className="krds-pill green">농업경영체 · 실경작 일치</span>
+                <span className="krds-pill green">재해보험 미가입 (중복 없음)</span>
+                <span className="krds-pill green">휴경·불법시설 해당 없음</span>
+              </div>
             </div>
 
             <div className="flex flex-wrap gap-3">
@@ -2016,6 +1801,14 @@ export function OfficialWorkspace({
                   <dt>남은 사항</dt>
                   <dd>부패 의심 증상과 재해 관련성 확인 필요</dd>
                 </div>
+                <div>
+                  <dt>현장 연명 확인</dt>
+                  <dd>조사원·피해 농업인 서명 확인 대기</dd>
+                </div>
+                <div>
+                  <dt>확정 후 행정 반영</dt>
+                  <dd>읍·면·동 확인 및 전산 입력용 자료 준비</dd>
+                </div>
               </dl>
             </div>
 
@@ -2028,7 +1821,7 @@ export function OfficialWorkspace({
                   setView("ledger-done");
                 }}
               >
-                조사대장 확정하기
+                시연 조사대장 저장
               </button>
               <button
                 type="button"
