@@ -15,3 +15,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
 
 <!-- END:nextjs-agent-upgrade -->
+
+## Figma 동기화
+
+사용자 화면을 바꿀 때 웹 변경과 함께 해당 Figma 화면과 상태를 갱신한다. 이 저장소의 디자인 원본은 [모얼빅투모로우](https://www.figma.com/design/1w3eNkK5qmvRN1g5fk8rSM/)다. 완료 보고에는 수정한 Figma 화면 링크를 포함한다.
