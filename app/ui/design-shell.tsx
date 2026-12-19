@@ -144,7 +144,18 @@ export function FarmerNav({ active }: { active: "home" | "reports" | "schedule" 
 export function DemoNotice({ text }: { text?: string }) {
   return (
     <p className="demo-notice">
-      {text ?? "시연용 · 실제 행정기관이나 계정 인증과 연결되지 않아요."}
+      {text ?? "제출된 신고는 관할 담당자 확인 후 현장조사가 진행됩니다."}
     </p>
+  );
+}
+
+export function FarmerPcFooter() {
+  return (
+    <footer className="farmer-pc-footer">
+      <div className="farmer-pc-footer-inner">
+        <span>재해이음 · 제주 농업재해 피해 신고 및 추적 서비스</span>
+        <span>제출된 신고는 관할 담당자 확인 후 현장조사가 진행됩니다</span>
+      </div>
+    </footer>
   );
 }

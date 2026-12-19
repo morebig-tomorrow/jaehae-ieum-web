@@ -1,24 +1,32 @@
 import { io } from "next/cache";
 import Link from "next/link";
 import { Suspense } from "react";
-import { addEvidence, analyzeObservation, reviewReport, submitReport } from "@/app/actions";
+import {
+  addEvidence,
+  analyzeObservation,
+  reviewReport,
+  saveSupplementReason,
+  submitReport,
+} from "@/app/actions";
 import { api } from "@/app/lib/api";
 import { formatArea, formatShortDate } from "@/app/lib/format";
 import { disasterLabel, FIELD_LABEL, STATUS_LABEL } from "@/app/lib/labels";
 import { getDemoReport } from "@/app/lib/report-page";
+import type { ReviewResult } from "@/app/lib/types";
 import { ActionButton } from "@/app/ui/buttons";
 import { Checkpoints } from "@/app/ui/checkpoints";
-import { DesignHeader, FarmerNav } from "@/app/ui/design-shell";
+import { DesignHeader, FarmerNav, FarmerPcFooter } from "@/app/ui/design-shell";
 import { EvidenceForm } from "@/app/ui/evidence-form";
 import { EvidenceGrid, photoLabels } from "@/app/ui/evidence-grid";
 import { FigmaIcon } from "@/app/ui/figma-icon";
 import { Badge, Notice, Skeleton } from "@/app/ui/parts";
 import { ReportSteps } from "@/app/ui/report-steps";
-import { ReviewResultView } from "@/app/ui/review-result";
+import { ReasonForm } from "@/app/ui/reason-form";
+import { reviewHeadline, ReviewResultView, ReviewStepView } from "@/app/ui/review-result";
 import { SubmitForm } from "@/app/ui/submit-form";
 import { TemporalResultView } from "@/app/ui/temporal-result";
 
-async function ReportContent({ params }: Pick<PageProps<"/reports/[id]">, "params">) {
+async function ReportContent({ params, searchParams }: PageProps<"/reports/[id]">) {
   const { id } = await params;
   const { report, initialObservation, latestReview, missingFields } = await getDemoReport(id);
   const draft = report.status === "DRAFT";
@@ -111,125 +119,193 @@ async function ReportContent({ params }: Pick<PageProps<"/reports/[id]">, "param
             </div>
           </main>
         </div>
+        <FarmerPcFooter />
         <FarmerNav active="reports" />
       </>
     );
   }
 
   await io();
-  const draftPct =
-    report.cultivationAreaM2 && report.initialDamageAreaM2
-      ? Math.min(100, Math.round((report.initialDamageAreaM2 / report.cultivationAreaM2) * 100))
-      : null;
+  const { step } = await searchParams;
+  const evidences = initialObservation.evidences;
+  const review = latestReview?.status === "COMPLETED" ? (latestReview.result as ReviewResult | null) : null;
+  const missing = review?.missing_evidence ?? [];
+  const needsMore = evidences.length === 0 || !review || missing.length > 0;
+  const base = `/reports/${report.id}`;
 
+  if (step === "reason") {
+    return (
+      <DraftFrame back={base} title="보완할 수 없는 이유">
+        <div>
+          <h1 className="screen-title">다음에 사진을 남겨도 돼요</h1>
+          <p className="support-text">사진이 부족해도 최초 신고를 제출할 수 있어요.</p>
+        </div>
+        <ReasonForm
+          action={saveSupplementReason.bind(null, report.id)}
+          saved={report.supplementUnavailableReason}
+        />
+      </DraftFrame>
+    );
+  }
+
+  if (step === "confirm") {
+    const draftPct =
+      report.cultivationAreaM2 && report.initialDamageAreaM2
+        ? Math.min(100, Math.round((report.initialDamageAreaM2 / report.cultivationAreaM2) * 100))
+        : null;
+    return (
+      <DraftFrame back={base} title="신고 내용 확인" steps>
+        <div>
+          <h1 className="screen-title">이 내용으로 신고할까요?</h1>
+          <p className="support-text">제출하면 최초 신고 정보가 보존돼요.</p>
+        </div>
+
+        <div className="report-summary">
+          <dl>
+            <div>
+              <dt>신고인</dt>
+              <dd>홍길동</dd>
+            </div>
+            <div>
+              <dt>농지</dt>
+              <dd>
+                {[report.region ?? report.location, report.cropType].filter(Boolean).join(" · ") ||
+                  "미입력"}
+              </dd>
+            </div>
+            <div>
+              <dt>피해 발생</dt>
+              <dd>
+                {disaster
+                  ? `${formatShortDate(disaster.occurredAt)} · ${disasterLabel(disaster.disasterType)}`
+                  : "미확인"}
+              </dd>
+            </div>
+            <div>
+              <dt>경작 면적</dt>
+              <dd>{formatArea(report.cultivationAreaM2)}</dd>
+            </div>
+            <div>
+              <dt>내가 추정한 피해</dt>
+              <dd>
+                {formatArea(report.initialDamageAreaM2)}
+                {draftPct != null ? ` (약 ${draftPct}%)` : ""}
+              </dd>
+            </div>
+            <div>
+              <dt>첨부 사진</dt>
+              <dd>{evidences.length}장</dd>
+            </div>
+            {report.supplementUnavailableReason && (
+              <div>
+                <dt>보완이 어려운 이유</dt>
+                <dd>{report.supplementUnavailableReason}</dd>
+              </div>
+            )}
+          </dl>
+        </div>
+
+        {missingFields.length > 0 && (
+          <Notice>
+            제출 전 {missingFields.map((field) => FIELD_LABEL[field] ?? field).join(", ")} 항목을
+            입력해 주세요.
+          </Notice>
+        )}
+
+        <p className="demo-notice">제출된 신고는 담당자 확인 후 현장조사가 배정돼요.</p>
+
+        <div className="screen-actions">
+          <SubmitForm
+            action={submitReport.bind(null, report.id)}
+            requireReason={evidences.length === 0}
+            savedReason={report.supplementUnavailableReason}
+            askOptionalReason={false}
+          />
+          <Link href={`${base}/edit`} className="design-button ghost">
+            피해 정보 수정하기
+          </Link>
+        </div>
+      </DraftFrame>
+    );
+  }
+
+  const addLabel = missing.length === 1 ? `${missing[0].label} 추가` : "사진 추가";
+  return (
+    <DraftFrame back={`${base}/edit`} title="사진 사전검토">
+      <div>
+        <h1 className="screen-title">{reviewHeadline(latestReview)}</h1>
+        <p className="support-text">사진에서 보이는 내용과 추가로 확인할 점을 살펴보세요.</p>
+      </div>
+
+      <ReviewStepView
+        analysis={latestReview}
+        addPhoto={
+          <details className="photo-add">
+            <summary className="design-button full">
+              <FigmaIcon name="camera" darkName="camera-dark" size={20} />
+              {addLabel}
+            </summary>
+            <div className="mt-3">
+              <EvidenceForm
+                action={addEvidence.bind(null, report.id)}
+                idempotencyKey={crypto.randomUUID()}
+              />
+            </div>
+          </details>
+        }
+      />
+
+      {(!latestReview || latestReview.status === "FAILED") && (
+        <ActionButton
+          action={reviewReport.bind(null, report.id)}
+          label="AI 사진 다시 확인하기"
+          pendingLabel="AI가 사진을 검토하는 중입니다"
+          variant="secondary"
+        />
+      )}
+
+      {evidences.length > 0 && (
+        <details className="history-details">
+          <summary>첨부한 사진 보기 ({evidences.length}장)</summary>
+          <div className="mt-3">
+            <EvidenceGrid evidences={evidences} />
+          </div>
+        </details>
+      )}
+
+      <div className="screen-actions">
+        <Link href={`${base}?step=confirm`} className="design-button primary">
+          신고 내용 확인하기
+        </Link>
+        {needsMore && (
+          <Link href={`${base}?step=reason`} className="design-button ghost">
+            사진을 더 찍기 어려워요
+          </Link>
+        )}
+      </div>
+    </DraftFrame>
+  );
+}
+
+/** 최초 신고 확정 전 단계 화면의 공통 틀. 모바일은 하단 행동 영역을 화면 아래에 고정한다. */
+function DraftFrame({
+  back,
+  title,
+  steps,
+  children,
+}: {
+  back: string;
+  title: string;
+  steps?: boolean;
+  children: React.ReactNode;
+}) {
   return (
     <>
-      <DesignHeader back="/reports/new" title="신고 내용 확인" borderless farmerNavActive="reports" />
-      <div className="farmer-home-surface">
-        <main className="farmer-width farmer-responsive-width farmer-main farmer-responsive-main form-main">
-          <ReportSteps step={3} />
-
-          <div className="farmer-two-col space-y-5 lg:space-y-0">
-            {/* Left card: AI 사진 사전검토 (Figma 134:329 left & 88:384) */}
-            <section className="farmer-page-card">
-              <div>
-                <h2 className="screen-title text-[24px]">
-                  {latestReview ? "AI 사진 사전검토" : "첨부 사진 확인"}
-                </h2>
-                <p className="support-text">사진에서 보이는 내용과 추가로 보완할 점을 확인하세요.</p>
-              </div>
-
-              {latestReview && (
-                <ReviewResultView
-                  analysis={latestReview}
-                  labels={photoLabels([{ evidences: initialObservation.evidences }])}
-                />
-              )}
-
-              <EvidenceGrid evidences={initialObservation.evidences} />
-
-              <details className="history-details">
-                <summary>사진 추가 또는 AI 다시 검토하기</summary>
-                <div className="mt-3 space-y-4">
-                  <ActionButton
-                    action={reviewReport.bind(null, report.id)}
-                    label="AI 사진 다시 확인하기"
-                    pendingLabel="AI가 사진을 검토하는 중입니다"
-                    variant="secondary"
-                  />
-                  <EvidenceForm
-                    action={addEvidence.bind(null, report.id)}
-                    idempotencyKey={crypto.randomUUID()}
-                  />
-                </div>
-              </details>
-            </section>
-
-            {/* Right card: 제출 확인 (Figma 134:329 right & 88:491) */}
-            <section className="farmer-page-card">
-              <div>
-                <h1 className="screen-title text-[24px]">이 내용으로 신고할까요?</h1>
-                <p className="support-text">제출하면 최초 신고 정보가 보존돼요.</p>
-              </div>
-
-              <div className="report-summary">
-                <dl>
-                  <div>
-                    <dt>신고인</dt>
-                    <dd>홍길동 (시연 농가)</dd>
-                  </div>
-                  <div>
-                    <dt>농지 · 작물</dt>
-                    <dd>
-                      {[report.region ?? report.location, report.cropType]
-                        .filter(Boolean)
-                        .join(" · ") || "미입력"}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>피해 발생</dt>
-                    <dd>
-                      {disaster
-                        ? `${formatShortDate(disaster.occurredAt)} · ${disasterLabel(disaster.disasterType)}`
-                        : "미확인"}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>전체 경작 면적</dt>
-                    <dd>{formatArea(report.cultivationAreaM2)}</dd>
-                  </div>
-                  <div>
-                    <dt>추정 피해 면적</dt>
-                    <dd>
-                      {formatArea(report.initialDamageAreaM2)}
-                      {draftPct != null ? ` (약 ${draftPct}%)` : ""}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>첨부 사진</dt>
-                    <dd>{initialObservation.evidences.length}장</dd>
-                  </div>
-                </dl>
-              </div>
-
-              {missingFields.length > 0 && (
-                <Notice>
-                  제출 전 {missingFields.map((field) => FIELD_LABEL[field] ?? field).join(", ")}{" "}
-                  항목을 입력해 주세요.
-                </Notice>
-              )}
-
-              <p className="demo-notice">시연 접수 · 실제 행정기관으로 전송되지 않아요.</p>
-
-              <SubmitForm
-                action={submitReport.bind(null, report.id)}
-                requireReason={initialObservation.evidences.length === 0}
-              />
-              <Link href={`/reports/${report.id}/edit`} className="design-button ghost">
-                피해 정보 수정하기
-              </Link>
-            </section>
-          </div>
+      <DesignHeader back={back} title={title} borderless farmerNavActive="reports" />
+      <div className="farmer-home-surface draft-surface">
+        <main className="farmer-width farmer-responsive-width farmer-main farmer-responsive-main form-main draft-step">
+          {steps && <ReportSteps step={3} />}
+          <section className="farmer-page-card farmer-card-mobile-plain draft-step-card">{children}</section>
         </main>
       </div>
     </>
@@ -350,7 +426,7 @@ function ReportTimeline({
   );
 }
 
-export default function Page({ params }: PageProps<"/reports/[id]">) {
+export default function Page({ params, searchParams }: PageProps<"/reports/[id]">) {
   return (
     <Suspense
       fallback={
@@ -359,7 +435,7 @@ export default function Page({ params }: PageProps<"/reports/[id]">) {
         </main>
       }
     >
-      <ReportContent params={params} />
+      <ReportContent params={params} searchParams={searchParams} />
     </Suspense>
   );
 }

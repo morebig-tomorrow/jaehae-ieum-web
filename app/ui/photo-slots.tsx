@@ -146,7 +146,7 @@ export function PhotoSlots({
           </button>
         </div>
       )}
-      <p className="photo-help">JPEG, PNG · 한 장에 최대 10MB</p>
+      <p className="photo-help">촬영한 사진은 신고 내역에 바로 첨부돼요 · JPEG, PNG (최대 10MB)</p>
       {error && (
         <p className="text-sm text-red-700" role="alert">
           {error}
@@ -154,7 +154,7 @@ export function PhotoSlots({
       )}
       <dialog ref={dialog} className="photo-dialog" aria-label="사진 추가">
         <strong className="block text-[20px] font-bold">사진을 어디서 가져올까요?</strong>
-        <p className="support-text mt-1">촬영 또는 앨범을 선택해 피해 사진을 첨부해 보세요.</p>
+        <p className="support-text mt-1">촬영 또는 앨범에서 피해 사진을 선택해 주세요.</p>
         <button type="button" className="photo-source-btn" onClick={() => selectPhoto(true)}>
           <FigmaIcon name="2d-camera" size={42} />
           <span>

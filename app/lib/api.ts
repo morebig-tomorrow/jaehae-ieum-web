@@ -1,6 +1,9 @@
 import "server-only";
 
 import type {
+  Allocation,
+  Supplement,
+  Team,
   Analysis,
   Clock,
   Disaster,
@@ -59,6 +62,14 @@ export const api = {
   resetClock: () => request<Clock>("/demo/clock/reset", json("POST")),
 
   disasters: () => request<Disaster[]>("/disasters"),
+
+  /** 관리자 신고 목록 (초안 제외). Backend B의 GET /api/reports. */
+  reports: () => request<Report[]>("/reports"),
+  teams: () => request<Team[]>("/teams"),
+  proposeAllocation: (idempotencyKey: string) =>
+    request<Allocation>("/allocations", json("POST", { urgentReportIds: [] }, idempotencyKey)),
+  confirmAllocation: (id: number) => request<Allocation>(`/allocations/${id}/confirm`, json("POST")),
+  supplements: (reportId: number) => request<Supplement[]>(`/reports/${reportId}/supplements`),
 
   myReports: (farmerId: string) =>
     request<Report[]>(`/farmers/${encodeURIComponent(farmerId)}/reports`),

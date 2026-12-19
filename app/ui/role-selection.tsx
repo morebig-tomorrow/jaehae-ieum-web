@@ -59,7 +59,7 @@ export function RoleSelection() {
       <section className="role-hero-band">
         <div className="landing-width role-intro">
           <div className="role-hero">
-            <p className="role-eyebrow desktop-view">제주 농업재해 · 해커톤 시연</p>
+            <p className="role-eyebrow desktop-view">제주 농업재해 통합 관리</p>
             <p className="role-eyebrow mobile-view">제주 농업재해</p>
             <h1 className="desktop-view">
               첫 피해 신고부터
@@ -75,10 +75,10 @@ export function RoleSelection() {
             <p className="mobile-view">내 역할을 골라 시작하세요.</p>
           </div>
 
-          <aside className="sample-card desktop-view" aria-label="신고 기록 예시">
+          <aside className="sample-card desktop-view" aria-label="실제 신고 흐름">
             <span className="sample-pill">
               <FigmaIcon name="icon-file-orange" size={16} />
-              신고 기록 예시
+              실제 신고 흐름
             </span>
             <h2>남원읍 노지감귤</h2>
             <div className="sample-photos">

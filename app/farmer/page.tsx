@@ -8,7 +8,7 @@ import {
 } from "../lib/disaster-forms";
 import { formatArea, formatDate, formatShortDate } from "../lib/format";
 import { ClockControls } from "../ui/clock-controls";
-import { DesignHeader, FarmerNav } from "../ui/design-shell";
+import { DesignHeader, FarmerNav, FarmerPcFooter } from "../ui/design-shell";
 import { FigmaIcon } from "../ui/figma-icon";
 import { Skeleton } from "../ui/parts";
 import { ReportList } from "../ui/report-list";
@@ -273,17 +273,33 @@ async function FarmerHome() {
             )}
           </section>
 
-          <div className="farmer-page-card flex-row items-center gap-3.5">
-            <FigmaIcon name="2d-citrus" size={42} />
-            <div className="min-w-0 flex-1">
-              <strong className="block text-[15px] font-bold text-[var(--foreground)]">
-                원본 신고는 그대로 보존돼요
-              </strong>
-              <p className="mt-0.5 text-[13px] text-[var(--muted)]">
-                시간이 지나며 퍼진 피해만 날짜별로 덧붙이세요.
-              </p>
+          <section className="farmer-page-card">
+            <h2 className="section-heading">신고 진행 안내</h2>
+            <div className="space-y-2.5">
+              <div className="flex items-start gap-3 rounded-2xl bg-[var(--fill)] p-3.5">
+                <FigmaIcon name="2d-citrus" size={34} />
+                <div className="min-w-0 flex-1">
+                  <strong className="block text-[14px] font-bold text-[var(--foreground)]">
+                    원본 신고는 그대로 보존돼요
+                  </strong>
+                  <p className="mt-0.5 text-[12px] leading-relaxed text-[var(--muted)]">
+                    최초 기록을 유지한 채 날짜별 변화를 이어 붙입니다.
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-start gap-3 rounded-2xl bg-[var(--fill)] p-3.5">
+                <FigmaIcon name="2d-report" size={34} />
+                <div className="min-w-0 flex-1">
+                  <strong className="block text-[14px] font-bold text-[var(--foreground)]">
+                    현장조사에서 최종 확인해요
+                  </strong>
+                  <p className="mt-0.5 text-[12px] leading-relaxed text-[var(--muted)]">
+                    정확한 피해 면적과 범위는 담당자 현장조사로 확정됩니다.
+                  </p>
+                </div>
+              </div>
             </div>
-          </div>
+          </section>
 
           <details className="demo-clock px-2">
             <summary>시연 날짜 제어 · 현재 {formatDate(clock.today)}</summary>
@@ -311,6 +327,7 @@ export default function Page() {
           </Suspense>
         </main>
       </div>
+      <FarmerPcFooter />
       <FarmerNav active="home" />
     </>
   );

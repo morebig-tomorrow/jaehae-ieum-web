@@ -169,13 +169,13 @@ export function InspectorWorkspace() {
                 12월 13일 · 조사 1팀
               </span>
               <Link href="/" className="farmer-role-chip" title="역할 선택으로 이동">
-                시연용
+                조사원
               </Link>
             </div>
 
             <div>
               <h1 className="screen-title">오늘의 방문</h1>
-              <p className="support-text">남원읍 · 가상 조사 일정</p>
+              <p className="support-text">남원읍 · 오늘 조사 일정</p>
             </div>
 
             <div className="inspector-progress-card">
@@ -405,7 +405,7 @@ export function InspectorWorkspace() {
               className="design-button ghost"
               onClick={() => goDrafts("farmland-check")}
             >
-              임시저장 보기
+              임시저장
             </button>
           </>
         )}
@@ -420,7 +420,7 @@ export function InspectorWorkspace() {
             </div>
 
             <div className="space-y-2">
-              <span className="text-[14px] font-bold">확인 상태</span>
+              <span className="text-[14px] font-bold">선택한 상태</span>
               <div className="grid grid-cols-3 gap-2">
                 {["확인 어려움", "위치 불일치", "작물 상이"].map((item) => (
                   <button
@@ -437,7 +437,7 @@ export function InspectorWorkspace() {
             </div>
 
             <label className="block space-y-1.5">
-              <span className="text-[14px] font-bold">확인 메모</span>
+              <span className="text-[14px] font-bold">현장 확인 메모</span>
               <textarea
                 rows={3}
                 value={mismatchMemo}
@@ -498,7 +498,7 @@ export function InspectorWorkspace() {
               ))}
             </div>
 
-            <p className="demo-notice">선택한 항목은 현장 결과 미리보기와 조사대장 초안에 반영돼요.</p>
+            <p className="demo-notice">현장에서 확인한 증상 항목을 모두 선택해 주세요.</p>
 
             <div className="space-y-2">
               <button
@@ -551,7 +551,7 @@ export function InspectorWorkspace() {
             </label>
 
             <div className="space-y-2">
-              <span className="text-[14px] font-bold">재해 관련성</span>
+              <span className="text-[14px] font-bold">재해 관련성 소견</span>
               <div className="grid grid-cols-3 gap-2">
                 {["추가 확인 필요", "관련성 높음", "판단 어려움"].map((opt) => (
                   <button
@@ -603,7 +603,7 @@ export function InspectorWorkspace() {
               </h1>
               <p className="support-text">
                 {photosAttached
-                  ? "시연용 예시 사진 · 12월 13일"
+                  ? "현장 촬영 사진 · 12월 13일"
                   : "사진을 첨부하면 확인 항목과 조사대장에 연결돼요."}
               </p>
             </div>
@@ -655,7 +655,7 @@ export function InspectorWorkspace() {
                 <div className="krds-info-box">
                   <strong className="text-[14px]">조사 결과와 근거가 연결돼요</strong>
                   <p className="text-[13px]">
-                    현장 사진으로 저장할 예시입니다. 농민이 제출한 사진은 기존 신고에 별도로 남아요.
+                    현장 확인 사진으로 저장됩니다. 농민 제출 사진은 기존 신고에 별도로 보관돼요.
                   </p>
                 </div>
 
@@ -714,7 +714,7 @@ export function InspectorWorkspace() {
           <>
             <div>
               <h1 className="screen-title">사진을 어디서 가져올까요?</h1>
-              <p className="support-text">시연에서는 준비된 현장 사진을 사용합니다.</p>
+              <p className="support-text">현장에서 촬영하거나 앨범에서 사진을 선택하세요.</p>
             </div>
 
             <button
@@ -788,7 +788,7 @@ export function InspectorWorkspace() {
               </dl>
             </div>
 
-            <p className="demo-notice">시연용 경로 · 현장 입력 내용은 현재 세션에 보관됩니다.</p>
+            <p className="demo-notice">임시저장된 기록은 언제든 이어서 작성할 수 있습니다.</p>
 
             <button
               type="button"
@@ -845,7 +845,7 @@ export function InspectorWorkspace() {
               </dl>
             </div>
 
-            <p className="demo-notice">확인하기 어려운 내용은 확정하지 않고 그대로 전달합니다.</p>
+            <p className="demo-notice">전달된 결과는 담당자 검토 후 조사대장에 반영됩니다.</p>
 
             <div className="space-y-2">
               <button
@@ -877,7 +877,7 @@ export function InspectorWorkspace() {
             <div className="callout-neutral gap-2.5 p-4">
               <strong className="text-[16px] text-[var(--krds-text)]">홍길동 농가 · 노지감귤</strong>
               <p className="text-[15px] text-[var(--krds-text)]">
-                과실 상처({checks.scar})와 낙과({checks.drop})를 확인했습니다. 시연 현장 측정 면적은{" "}
+                과실 상처({checks.scar})와 낙과({checks.drop})를 확인했습니다. 현장 측정 면적은{" "}
                 {formattedMeasured}입니다.
               </p>
               <p className="text-[14px] text-[var(--krds-text-2)]">
@@ -908,7 +908,7 @@ export function InspectorWorkspace() {
                   setStep("submitted");
                 }}
               >
-                시연 결과 전달하기
+                현장 결과 전달하기
               </button>
               <button
                 type="button"
@@ -928,7 +928,7 @@ export function InspectorWorkspace() {
               <FigmaIcon name="icon-check-green" size={26} />
             </div>
             <div>
-              <h1 className="screen-title">시연 결과를 전달했어요</h1>
+              <h1 className="screen-title">현장 결과를 전달했어요</h1>
               <p className="support-text">담당자의 조사대장 검토가 남아 있어요.</p>
             </div>
 
@@ -939,7 +939,7 @@ export function InspectorWorkspace() {
                   <dd>JEJU-2026-0001</dd>
                 </div>
                 <div>
-                  <dt>시연 측정값</dt>
+                  <dt>현장 측정 면적</dt>
                   <dd>{formattedMeasured}</dd>
                 </div>
                 <div>

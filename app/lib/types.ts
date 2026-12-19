@@ -171,3 +171,32 @@ export type FarmlandDirectory = {
   source: "demo" | "public-mydata";
   parcels: readonly Farmland[];
 };
+
+export type Supplement = {
+  id: number;
+  reportId: number;
+  observationId: number;
+  analysisId: number | null;
+  reviewStatus: "PENDING" | "ACCEPTED" | "DEFERRED" | "NEEDS_REVIEW";
+  createdAt: string;
+  reviewedAt: string | null;
+};
+
+export type Team = { id: number; name: string; availableMinutes: number; permittedRegions: string[] };
+
+export type AllocationVisit = {
+  reportId: number;
+  teamId: number;
+  estimatedMinutes: number;
+  visitOrder: number;
+  changeObservationId: number | null;
+  afterDeadline: boolean;
+};
+
+export type Allocation = {
+  id: number;
+  status: "PROPOSED" | "CONFIRMED";
+  scheduledDate: string;
+  assignments: AllocationVisit[];
+  unassignedReportIds: number[];
+};

@@ -6,7 +6,7 @@ import { redirect } from "next/navigation";
 import { ApiError, api } from "./lib/api";
 import { DEMO_FARMER_ID } from "./lib/demo";
 import { toKstIso } from "./lib/format";
-import type { FormState } from "./lib/types";
+import type { Allocation, FormState } from "./lib/types";
 
 /**
  * 농민 화면의 Server Action. 로그인이 없는 MVP라 권한 검사는 없다(백엔드 미결 사항 8번).
@@ -125,6 +125,24 @@ export async function reviewReport(reportId: number): Promise<FormState> {
   return undefined;
 }
 
+/** 추가 촬영이 어려운 사유를 같은 신고에 저장하고 제출 확인으로 넘어간다 (Figma 88:463). */
+export async function saveSupplementReason(
+  reportId: number,
+  _prev: FormState,
+  formData: FormData,
+): Promise<FormState> {
+  const choice = text(formData, "reason");
+  const reason = choice === "custom" ? text(formData, "customReason") : choice;
+  if (!reason) return { error: "보완이 어려운 이유를 골라 주세요.", values: keep(formData) };
+  try {
+    await api.updateReport(reportId, { supplementUnavailableReason: reason });
+  } catch (error) {
+    return failure(error, formData);
+  }
+  revalidatePath("/", "layout");
+  redirect(`/reports/${reportId}?step=confirm`);
+}
+
 export async function submitReport(reportId: number, _prev: FormState, formData: FormData): Promise<FormState> {
   try {
     await api.submitReport(reportId, text(formData, "supplementUnavailableReason"));
@@ -215,4 +233,24 @@ export async function updateReport(reportId: number, _prev: FormState, formData:
   await tryReview(reportId);
   revalidatePath("/", "layout");
   redirect(`/reports/${reportId}`);
+}
+
+/** 관리자 화면: 지금 미배정 신고로 권역별 배치안을 만든다. 승인 전에는 아무것도 확정하지 않는다. */
+export async function proposeAllocation(): Promise<{ allocation?: Allocation; error?: string }> {
+  try {
+    return { allocation: await api.proposeAllocation(crypto.randomUUID()) };
+  } catch (error) {
+    return { error: failure(error)?.error };
+  }
+}
+
+/** 관리자 화면: 배치안을 승인한다. 승인된 신고는 배정 완료 상태가 된다. */
+export async function confirmAllocation(id: number): Promise<{ allocation?: Allocation; error?: string }> {
+  try {
+    const allocation = await api.confirmAllocation(id);
+    revalidatePath("/", "layout");
+    return { allocation };
+  } catch (error) {
+    return { error: failure(error)?.error };
+  }
 }

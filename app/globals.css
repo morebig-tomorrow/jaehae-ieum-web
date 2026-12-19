@@ -26,6 +26,10 @@
   --step-active: #fff2ec;
   --success-bg: #e8f8f0;
   --success-text: #127a4d;
+  --review-success-bg: #edfaf6;
+  --review-success-title: #075445;
+  --review-warn-bg: #fff7de;
+  --review-warn-text: #4f3e1f;
 
   /* KRDS (공무원 PC · 현장조사 모바일) */
   --krds-bg: #ffffff;
@@ -74,6 +78,10 @@
   --step-active: #31241f;
   --success-bg: #1d3329;
   --success-text: #92dbb9;
+  --review-success-bg: #17302a;
+  --review-success-title: #8fe0c6;
+  --review-warn-bg: #342a17;
+  --review-warn-text: #f3dc98;
 
   --krds-bg: #16171b;
   --krds-sidebar: #1c2028;
@@ -804,7 +812,27 @@ body {
   background: var(--accent);
 }
 
+.farmer-pc-footer {
+  display: none;
+  background: var(--background);
+  border-top: 1px solid var(--line);
+}
+.farmer-pc-footer-inner {
+  width: min(100%, 1120px);
+  margin-inline: auto;
+  padding: 18px 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  font-size: 12px;
+  color: var(--subtle);
+}
+
 @media (min-width: 900px) {
+  .farmer-pc-footer {
+    display: block;
+  }
   .farmer-mobile-only-header {
     display: none;
   }
@@ -1802,4 +1830,223 @@ body {
   background: var(--krds-blue-soft);
   border-color: var(--krds-blue);
   color: var(--krds-blue-dark);
+}
+
+/* AI 사진 사전검토 카드 (Figma 88:384, 88:428) */
+.review-card {
+  background: var(--fill);
+  border-radius: 16px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.review-card.success {
+  background: var(--review-success-bg);
+  padding: 14px;
+}
+.review-card.warn {
+  background: var(--review-warn-bg);
+}
+.review-card-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: -0.01em;
+  color: var(--foreground);
+}
+.review-card.success .review-card-title {
+  color: var(--review-success-title);
+}
+.review-card.warn .review-card-title,
+.review-card.warn .review-card-body {
+  color: var(--review-warn-text);
+}
+.review-card-body {
+  font-size: 14px;
+  line-height: 1.52;
+  letter-spacing: -0.008em;
+  color: var(--muted);
+}
+.review-card.success .review-card-body {
+  color: var(--foreground-2);
+}
+
+/* 사진 추가 펼침 (Figma 88:413 "밭 전경 사진 추가") */
+.photo-add > summary {
+  list-style: none;
+  gap: 8px;
+  height: 50px;
+  border-radius: 14px;
+  background: var(--fill-soft);
+  border: 0;
+  font-weight: 400;
+  cursor: pointer;
+}
+.photo-add > summary::-webkit-details-marker {
+  display: none;
+}
+.photo-add[open] > summary {
+  margin-bottom: 4px;
+}
+
+/* 보완할 수 없는 이유 (Figma 88:463) */
+.reason-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.reason-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+  margin-bottom: 2px;
+}
+.reason-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 50px;
+  padding: 0 16px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--fill);
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--foreground);
+  cursor: pointer;
+}
+.reason-option:has(input:checked) {
+  border-color: var(--accent);
+  background: var(--peach-bg);
+}
+.reason-option input {
+  accent-color: var(--accent);
+  width: 18px;
+  height: 18px;
+}
+.reason-input {
+  width: 100%;
+  border-radius: 12px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  padding: 12px 14px;
+  font-size: 15px;
+  color: var(--foreground);
+}
+
+/* 확정 전 단계 화면: 모바일은 하단 행동을 화면 아래에 고정한다 (Figma 88:423 "화면 하단 행동") */
+.screen-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.screen-actions .design-button.ghost {
+  height: 42px;
+  font-size: 14px;
+  color: var(--muted);
+}
+@media (max-width: 899px) {
+  .draft-surface {
+    background: var(--background);
+  }
+  .draft-step {
+    padding-bottom: 170px;
+  }
+  .draft-step .screen-actions {
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 20;
+    padding: 12px 20px calc(6px + env(safe-area-inset-bottom));
+    background: var(--background);
+    border-top: 1px solid var(--line);
+  }
+}
+@media (min-width: 900px) {
+  .draft-step-card {
+    max-width: 560px;
+    margin-inline: auto;
+    width: 100%;
+  }
+}
+
+/* 관리자 피해 지도 (Figma 152:634): 읍면 선택, 확대·축소, 드래그 이동 */
+.jeju-map {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.jeju-map-canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 12px;
+  border: 1px solid var(--krds-border);
+  background: #e8f1fa;
+  touch-action: none;
+  user-select: none;
+}
+.jeju-map-canvas.grab {
+  cursor: grab;
+}
+.jeju-map-canvas.grab:active {
+  cursor: grabbing;
+}
+.jeju-map-region,
+.jeju-map-dot {
+  outline: none;
+}
+.jeju-map-region {
+  cursor: pointer;
+  transition: fill-opacity 0.15s;
+  fill-opacity: 0.92;
+}
+.jeju-map-region:hover,
+.jeju-map-region:focus-visible {
+  fill-opacity: 1;
+  outline: none;
+  filter: brightness(0.97);
+}
+.jeju-map-dot {
+  cursor: pointer;
+}
+.jeju-map-zoom {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  display: flex;
+  flex-direction: column;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid var(--krds-border);
+  background: var(--krds-bg);
+  box-shadow: 0 2px 8px rgba(30, 33, 36, 0.08);
+}
+.jeju-map-zoom button {
+  min-width: 40px;
+  height: 36px;
+  padding: 0 8px;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--krds-text);
+  cursor: pointer;
+}
+.jeju-map-zoom button + button {
+  border-top: 1px solid var(--krds-divider);
+}
+.jeju-map-zoom button:last-child {
+  font-size: 12px;
+}
+.jeju-map-zoom button:disabled {
+  color: var(--krds-muted);
+  cursor: default;
+}
+.jeju-map-hint {
+  font-size: 12px;
+  color: var(--krds-muted);
 }
