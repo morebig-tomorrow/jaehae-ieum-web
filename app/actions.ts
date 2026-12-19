@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 
 import { ApiError, api } from "./lib/api";
 import { DEMO_FARMER_ID } from "./lib/demo";
+import { DAMAGE_ITEM_NUMBERS } from "./lib/damage-items";
 import { PARCEL_NAME_MAX, parseFarmerProfileCookie } from "./lib/farmer-profile";
 import {
   clearFarmerProfileCookie,
@@ -21,7 +22,6 @@ import type { Allocation, Farmland, FormState, InspectionInput, Supplement } fro
  */
 
 const PHOTO_SLOTS = 3;
-const DAMAGE_ITEM_NUMBERS = Array.from({ length: 10 }, (_, index) => index + 1);
 
 function text(formData: FormData, name: string) {
   const value = formData.get(name);

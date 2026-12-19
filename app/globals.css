@@ -2153,7 +2153,6 @@
 .farmer-plain.with-fixed-actions main {
   padding-bottom: 170px;
 }
-
 /* 날짜별 기록 상세 (Figma 14, 21) */
 .obs-photos {
   display: grid;
@@ -2316,15 +2315,10 @@
   width: 72px;
   height: 72px;
   border-radius: 999px;
-  background: radial-gradient(circle at 35% 30%, #ffffff 0%, var(--progress-soft) 70%);
+  background: var(--progress-soft);
   color: var(--progress-accent);
   display: grid;
   place-items: center;
-  animation: ai-sparkle 2.2s ease-in-out infinite;
-}
-@keyframes ai-sparkle {
-  0%, 100% { transform: translateY(0) scale(1); }
-  50% { transform: translateY(-3px) scale(1.04); }
 }
 .ai-progress-copy {
   display: flex;
@@ -2721,4 +2715,31 @@
   .toss-badge-pop {
     animation: none;
   }
+}
+
+.farmer-plain.with-fixed-actions .draft-edit-main {
+  padding-bottom: calc(92px + env(safe-area-inset-bottom));
+}
+.draft-edit-fields input:not([type="hidden"]) {
+  min-width: 0;
+  min-height: 46px;
+  margin-top: 4px;
+  padding: 9px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  background: var(--surface);
+  font-size: 16px;
+  font-weight: 500;
+}
+.draft-edit-fields input:not([type="hidden"]):focus {
+  border-color: var(--accent);
+  outline: 1px solid var(--accent);
+}
+.draft-edit-fields input[type="datetime-local"] {
+  max-width: 100%;
+  appearance: auto;
+}
+.fixed-actions.draft-edit-actions {
+  background: var(--surface);
+  border-top: 1px solid var(--line);
 }

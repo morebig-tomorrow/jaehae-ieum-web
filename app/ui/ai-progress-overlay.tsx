@@ -10,6 +10,7 @@ export type AiProgressPreset =
   | "report-create"
   | "photo-review"
   | "draft-update"
+  | "report-submit"
   | "allocation";
 
 interface ProgressStep {
@@ -21,21 +22,31 @@ interface ProgressStep {
 interface PresetConfig {
   badge: string;
   icon: string;
-  scanBeam: boolean;
   tone: "farmer" | "official";
   footnote: string;
   intervalMs: number;
   steps: ProgressStep[];
+  delayedCopy?: {
+    afterMs: number;
+    badge: string;
+    title: string;
+    sub: string;
+  };
 }
 
 const PRESETS: Record<AiProgressPreset, PresetConfig> = {
   "report-create": {
     badge: "AI 분석 중",
     icon: "2d-ai-scan",
-    scanBeam: true,
     tone: "farmer",
     footnote: "AI 분석 결과는 참고용이며, 최종 피해 확인은 담당자가 해요.",
     intervalMs: 2000,
+    delayedCopy: {
+      afterMs: 12_000,
+      badge: "초안 작성 중",
+      title: "신고 초안을 만드는 데 시간이 조금 더 걸리고 있어요",
+      sub: "그대로 기다리면 초안이 준비되는 대로 확인 화면으로 이동해요.",
+    },
     steps: [
       {
         title: "피해 사진을 안전하게 올리고 있어요",
@@ -57,7 +68,6 @@ const PRESETS: Record<AiProgressPreset, PresetConfig> = {
   "photo-review": {
     badge: "AI 사진 검토 중",
     icon: "2d-ai-scan",
-    scanBeam: true,
     tone: "farmer",
     footnote: "AI 검토는 제출 전 확인을 돕는 안내이며, 신고를 막지 않아요.",
     intervalMs: 1900,
@@ -82,7 +92,6 @@ const PRESETS: Record<AiProgressPreset, PresetConfig> = {
   "draft-update": {
     badge: "AI 다시 확인 중",
     icon: "2d-ai-scan",
-    scanBeam: true,
     tone: "farmer",
     footnote: "제출 전까지는 언제든 내용을 다시 고칠 수 있어요.",
     intervalMs: 1900,
@@ -99,10 +108,23 @@ const PRESETS: Record<AiProgressPreset, PresetConfig> = {
       },
     ],
   },
+  "report-submit": {
+    badge: "신고 접수 중",
+    icon: "icon-file-dark",
+    tone: "farmer",
+    footnote: "접수가 끝나면 신고번호를 확인할 수 있어요.",
+    intervalMs: 0,
+    steps: [
+      {
+        title: "피해 신고를 제출하고 있어요",
+        sub: "접수 결과를 확인하고 있어요. 잠시만 기다려 주세요.",
+        label: "신고 접수",
+      },
+    ],
+  },
   allocation: {
     badge: "배치안 계산 중",
     icon: "2d-inspector",
-    scanBeam: false,
     tone: "official",
     footnote: "배치안은 초안으로 생성되며, 담당자 승인 전에는 확정되지 않아요.",
     intervalMs: 1800,
@@ -124,6 +146,14 @@ const PRESETS: Record<AiProgressPreset, PresetConfig> = {
 function AiProgressStage({ preset }: { preset: AiProgressPreset }) {
   const config = PRESETS[preset];
   const [stepIndex, setStepIndex] = useState(0);
+  const [isDelayed, setIsDelayed] = useState(false);
+  const delayMs = config.delayedCopy?.afterMs;
+
+  useEffect(() => {
+    if (delayMs === undefined) return;
+    const timer = window.setTimeout(() => setIsDelayed(true), delayMs);
+    return () => window.clearTimeout(timer);
+  }, [delayMs]);
 
   useEffect(() => {
     if (config.steps.length <= 1) return;
@@ -133,29 +163,24 @@ function AiProgressStage({ preset }: { preset: AiProgressPreset }) {
     return () => window.clearInterval(timer);
   }, [config.intervalMs, config.steps.length]);
 
-  const current = config.steps[stepIndex] ?? config.steps[0];
+  const delayedCopy = isDelayed ? config.delayedCopy : undefined;
+  const current = delayedCopy ?? config.steps[stepIndex] ?? config.steps[0];
   return (
     <div
       className={`ai-progress-overlay ${config.tone === "official" ? "official" : ""}`}
       role="status"
       aria-live="polite"
-      aria-busy="true"
     >
       <div className="ai-progress-card">
         <div className="ai-progress-hero" aria-hidden="true">
           <span className="ai-progress-ring" />
           <div className="ai-progress-icon-box">
-            {config.icon === "2d-ai-scan" ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src="/icons/ai-sparkle-3d.svg" alt="" width={60} height={60} />
-            ) : (
-              <FigmaIcon name={config.icon} size={40} />
-            )}
+            <FigmaIcon name={config.icon} size={config.icon === "2d-ai-scan" ? 68 : 40} />
           </div>
         </div>
 
-        <div key={stepIndex} className="ai-progress-copy">
-          <p className="ai-progress-badge">{config.badge}</p>
+        <div key={delayedCopy ? "delayed" : stepIndex} className="ai-progress-copy">
+          <p className="ai-progress-badge">{delayedCopy?.badge ?? config.badge}</p>
           <h2 className="ai-progress-title">{current.title}</h2>
           <p className="ai-progress-sub">{current.sub}</p>
         </div>
