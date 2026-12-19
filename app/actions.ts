@@ -16,7 +16,7 @@ import {
 } from "./lib/farmer-session";
 import { getFarmlandDirectory } from "./lib/farmland";
 import { toKstIso } from "./lib/format";
-import type { Allocation, Farmland, FormState, InspectionInput, Supplement } from "./lib/types";
+import type { Allocation, Farmland, FormState, FruitCount, InspectionInput, Supplement } from "./lib/types";
 
 /**
  * 농민 화면의 Server Action. 로그인이 없는 MVP라 권한 검사는 없다(백엔드 미결 사항 8번).
@@ -297,22 +297,57 @@ export async function decideSupplement(reportId: number, supplementId: number, s
   redirect(`/official/reports/${reportId}?view=result&supplementId=${saved.id}`);
 }
 
-export async function deliverInspection(reportId: number, body: InspectionInput, attachments: FormData): Promise<FormState> {
-  const key = text(attachments, "idempotencyKey");
-  const files = attachments.getAll("photo");
-  if (!key || files.length === 0 || files.length > 3 || !body.inspectorName.trim()) {
-    return { error: "조사원 이름과 현장 사진을 입력해 주세요." };
+/** 표본 실측과 과실 카운트는 조사 중 상태에서만 저장할 수 있다. */
+export async function beginInspection(reportId: number): Promise<FormState> {
+  try {
+    const { report } = await api.report(reportId);
+    if (report.status === "ASSIGNED") await api.startInspection(reportId);
+  } catch (error) {
+    return failure(error);
   }
-  if (!files.every((file): file is File => file instanceof File && ["image/jpeg", "image/png"].includes(file.type) && file.size > 0 && file.size <= 10 * 1024 * 1024)) {
+}
+
+export async function uploadInspectionPhoto(reportId: number, form: FormData): Promise<{ evidenceId?: number; error?: string }> {
+  const file = form.get("photo");
+  const revision = text(form, "revision");
+  if (!(file instanceof File) || !revision || !["image/jpeg", "image/png"].includes(file.type) || file.size === 0 || file.size > 10 * 1024 * 1024) {
     return { error: "JPEG 또는 PNG 현장 사진을 한 장당 10MB 이하로 선택해 주세요." };
   }
   try {
-    const evidenceIds = [];
-    for (const [index, file] of files.entries()) {
-      const revision = text(attachments, `revision${index}`);
-      const evidence = await api.uploadEvidence(file, "", `${key}:photo:${revision ?? index}`, undefined, "INSPECTOR");
-      evidenceIds.push(evidence.id);
-    }
+    const evidence = await api.uploadEvidence(file, text(form, "subject") ?? "", `inspection:${reportId}:${revision}`, text(form, "damageItemNo"), "INSPECTOR");
+    return { evidenceId: evidence.id };
+  } catch (error) {
+    return { error: failure(error)?.error };
+  }
+}
+
+export async function countSampleFruit(
+  reportId: number,
+  body: Parameters<typeof api.countFruit>[1],
+): Promise<{ count?: FruitCount; error?: string }> {
+  try {
+    return { count: await api.countFruit(reportId, body) };
+  } catch (error) {
+    return { error: failure(error)?.error };
+  }
+}
+
+export async function confirmSampleFruit(reportId: number, countId: number, fallenCount: number, attachedCount: number): Promise<FormState> {
+  if (![fallenCount, attachedCount].every((value) => Number.isInteger(value) && value >= 0)) {
+    return { error: "낙과·착과 수는 0 이상의 정수로 입력해 주세요." };
+  }
+  try {
+    await api.confirmFruitCount(reportId, countId, fallenCount, attachedCount);
+  } catch (error) {
+    return failure(error);
+  }
+}
+
+export async function deliverInspection(reportId: number, body: InspectionInput, evidenceIds: number[], key: string): Promise<FormState> {
+  if (!key || !evidenceIds.length || !body.inspectorName.trim()) {
+    return { error: "조사원 이름과 현장 사진을 입력해 주세요." };
+  }
+  try {
     const { report } = await api.report(reportId);
     if (report.status === "ASSIGNED") await api.startInspection(reportId);
     await api.recordInspection(reportId, { ...body, evidenceIds }, key);

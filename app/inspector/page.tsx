@@ -3,20 +3,22 @@ import { Suspense } from "react";
 import { api } from "../lib/api";
 import { Skeleton } from "../ui/parts";
 import { InspectorWorkspace } from "./inspector-workspace";
+import "./inspector.css";
 
 async function AssignedVisits({ searchParams }: Pick<PageProps<"/inspector">, "searchParams">) {
-  const [reports, disasters, { reportId }] = await Promise.all([api.reports(), api.disasters(), searchParams]);
+  const [reports, disasters, clock, { reportId }] = await Promise.all([api.reports(), api.disasters(), api.clock(), searchParams]);
   const visits = reports.filter(({ status }) => status === "ASSIGNED" || status === "IN_PROGRESS");
   const report = visits.find(({ id }) => String(id) === reportId) ?? visits[0];
+  const finishedCount = reports.filter(({ status }) => status === "INSPECTED" || status === "CONFIRMED").length;
   if (!report) {
-    return <InspectorWorkspace report={null} observations={[]} visits={[]} finishedCount={0} idempotencyKey="" />;
+    return <InspectorWorkspace report={null} observations={[]} visits={[]} finishedCount={finishedCount} today={clock.today} idempotencyKey="" />;
   }
   const [timeline, plan] = await Promise.all([api.timeline(report.id), api.inspectionPlan(report.id).catch(() => null)]);
   await io();
   return (
     <InspectorWorkspace key={report.id} report={report} observations={timeline.entries.map(({ observation }) => observation)}
-      disasterType={disasters.find(({ id }) => id === report.disasterEventId)?.disasterType}
-      visits={visits} finishedCount={reports.filter(({ status }) => status === "INSPECTED" || status === "CONFIRMED").length}
+      disaster={disasters.find(({ id }) => id === report.disasterEventId)}
+      visits={visits} finishedCount={finishedCount} today={clock.today}
       estimatedMinutes={plan?.estimatedMinutes} idempotencyKey={crypto.randomUUID()} />
   );
 }
