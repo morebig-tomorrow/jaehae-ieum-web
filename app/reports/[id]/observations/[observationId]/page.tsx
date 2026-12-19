@@ -196,7 +196,7 @@ async function ObservationDetail({ params, searchParams }: DetailPageProps) {
 
                   <div className="damage-meter">
                     <div className="damage-meter-head">
-                      <span className="damage-meter-label">농민이 처음 추정한 면적</span>
+                      <span className="damage-meter-label">신고자가 처음 추정한 면적</span>
                       <span className="damage-meter-value">
                         {formatArea(initialArea)}
                         {initialPct != null ? ` (약 ${initialPct}%)` : ""}

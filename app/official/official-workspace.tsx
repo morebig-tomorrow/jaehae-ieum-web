@@ -332,7 +332,7 @@ export function OfficialWorkspace({
     },
     accepted: {
       title: "자료를 수용했습니다",
-      desc: "추가 사진과 농민의 관찰 기록이 기존 신고에 검토 자료로 남습니다.",
+      desc: "추가 사진과 신고자의 관찰 기록이 기존 신고에 검토 자료로 남습니다.",
     },
     deferred: {
       title: "검토를 보류했습니다",
@@ -429,7 +429,7 @@ export function OfficialWorkspace({
                       <th>신고번호</th>
                       <th>권역 · 작물</th>
                       <th>최초 신고일</th>
-                      <th>농민 추정 면적</th>
+                      <th>신고자 추정 면적</th>
                       <th>AI 사진 피해 추정</th>
                       <th>자료 검토</th>
                       <th>현장 배정</th>
@@ -486,7 +486,7 @@ export function OfficialWorkspace({
                 </button>
               </div>
               <p className="text-[12px] text-[var(--krds-muted)]">
-                * 농민 추정 면적은 참고치이며, 최종 면적은 현장조사 결과에 따릅니다.
+                * 신고자 추정 면적은 참고치이며, 최종 면적은 현장조사 결과에 따릅니다.
               </p>
             </section>
           </>
@@ -617,7 +617,7 @@ export function OfficialWorkspace({
                     제주특별자치도 농가 피해 분포 지도
                   </h2>
                   <span className="text-[12px] text-[var(--krds-muted)]">
-                    신고 점은 AI 사진 추정, 읍면 색은 농민 추정 면적 합계
+                    신고 점은 AI 사진 추정, 읍면 색은 신고자 추정 면적 합계
                   </span>
                 </div>
 
@@ -1033,12 +1033,12 @@ export function OfficialWorkspace({
                 <span className="kpi-sub">피해 1: 3,300㎡ · 피해 2: 1,650㎡ (2필지)</span>
               </div>
               <div className="kpi-card">
-                <span className="kpi-label">최초 농민 추정</span>
+                <span className="kpi-label">최초 신고자 추정</span>
                 <strong className="kpi-value">1,000㎡</strong>
                 <span className="kpi-sub">12월 7일 · 피해 1(1,000㎡) · 피해 2(650㎡)</span>
               </div>
               <div className="kpi-card">
-                <span className="kpi-label amber">추가 농민 추정</span>
+                <span className="kpi-label amber">추가 신고자 추정</span>
                 <strong className="kpi-value">1,800㎡</strong>
                 <span className="kpi-sub">12월 11일 · 후속 관찰</span>
               </div>
@@ -1131,7 +1131,7 @@ export function OfficialWorkspace({
                     />
                   </div>
                   <div className="space-y-1">
-                    <p className="text-[13px] text-[var(--krds-muted)]">농민 추정 피해 면적</p>
+                    <p className="text-[13px] text-[var(--krds-muted)]">신고자 추정 피해 면적</p>
                     <p className="text-[28px] font-bold text-[var(--krds-text)]">1,000㎡</p>
                     <p className="text-[13px] text-[var(--krds-text-2)]">과피 상처와 파손 · 사진 2장</p>
                   </div>
@@ -1156,7 +1156,7 @@ export function OfficialWorkspace({
                     />
                   </div>
                   <div className="space-y-1">
-                    <p className="text-[13px] text-[var(--krds-muted)]">농민 추정 피해 면적</p>
+                    <p className="text-[13px] text-[var(--krds-muted)]">신고자 추정 피해 면적</p>
                     <p className="text-[28px] font-bold text-[var(--krds-text)]">1,800㎡</p>
                     <p className="text-[13px] text-[var(--krds-text-2)]">변색·부패 의심·낙과 · 사진 3장</p>
                   </div>
@@ -1171,7 +1171,7 @@ export function OfficialWorkspace({
                   사진에서 관찰된 변화
                 </div>
                 <p className="text-[14px] leading-relaxed">
-                  추가 사진에서 열매가 땅에 떨어진 모습이 보입니다. 변색과 부패 의심은 농민의 기록입니다.
+                  추가 사진에서 열매가 땅에 떨어진 모습이 보입니다. 변색과 부패 의심은 신고자의 기록입니다.
                 </p>
               </div>
               <div className="krds-warn-box">
@@ -1221,7 +1221,7 @@ export function OfficialWorkspace({
                 같은 농지에서 나무 전체와 밭 전경을 촬영해 주세요. 피해 범위는 현장에서 측정합니다.
               </p>
               <p className="text-[13px] text-[var(--krds-muted)]">
-                농민 제출 자료 · 12월 11일 09:42 · 기존 추정 1,000㎡ / 추가 추정 1,800㎡ · 사진 3장
+                신고자 제출 자료 · 12월 11일 09:42 · 기존 추정 1,000㎡ / 추가 추정 1,800㎡ · 사진 3장
               </p>
             </div>
 
@@ -1345,7 +1345,7 @@ export function OfficialWorkspace({
                   <tr>
                     <td className="font-bold">범위 확인</td>
                     <td>피해 범위 직접 측정과 현장 사진 첨부</td>
-                    <td>최초·추가 농민 추정</td>
+                    <td>최초·추가 신고자 추정</td>
                     <td>측정값 기록</td>
                   </tr>
                 </tbody>
@@ -1639,12 +1639,12 @@ export function OfficialWorkspace({
 
             <div className="kpi-grid kpi-grid-3">
               <div className="kpi-card">
-                <span className="kpi-label muted">최초 농민 추정</span>
+                <span className="kpi-label muted">최초 신고자 추정</span>
                 <strong className="kpi-value">1,000㎡</strong>
                 <span className="kpi-sub">12월 7일 최초 신고</span>
               </div>
               <div className="kpi-card">
-                <span className="kpi-label amber">추가 농민 추정</span>
+                <span className="kpi-label amber">추가 신고자 추정</span>
                 <strong className="kpi-value">1,800㎡</strong>
                 <span className="kpi-sub">12월 11일 관찰 기록</span>
               </div>

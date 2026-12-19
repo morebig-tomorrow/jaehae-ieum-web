@@ -114,8 +114,8 @@ async function SubmittedReport({ params, searchParams }: PageProps<"/official/re
               <dd>총 {formatArea(item.totalAreaM2)} · 신고 피해물량 {formatDamageQuantity(item.reportedQuantity)}</dd>
             </div>
           ))}
-          {description && <div><dt>농민 설명</dt><dd>{description}</dd></div>}
-          {symptoms.length > 0 && <div><dt>농민이 기록한 증상</dt><dd>{symptoms.join(" · ")}</dd></div>}
+          {description && <div><dt>신고자 설명</dt><dd>{description}</dd></div>}
+          {symptoms.length > 0 && <div><dt>신고자가 기록한 증상</dt><dd>{symptoms.join(" · ")}</dd></div>}
         </dl>
       </div>
       <section className="space-y-2" aria-label="AI 사진 피해 추정">

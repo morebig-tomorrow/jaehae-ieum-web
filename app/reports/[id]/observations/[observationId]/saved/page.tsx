@@ -50,7 +50,7 @@ async function SavedObservation({ params }: Pick<SavedPageProps, "params">) {
                     <dd>{report.reportNumber ?? `#${report.id}`}</dd>
                   </div>
                   <div>
-                    <dt>농민 추정 면적</dt>
+                    <dt>신고자 추정 면적</dt>
                     <dd>{formatArea(observation.estimatedDamageAreaM2)}</dd>
                   </div>
                   <div>

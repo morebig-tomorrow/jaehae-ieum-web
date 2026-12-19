@@ -423,7 +423,7 @@ export function InspectorWorkspace({ report, visits, observations, disasterType,
                     최초와 최근 관찰의 사진과 추정치
                   </span>
                   <span className="block text-[12px] font-semibold text-[var(--krds-blue-dark)]">
-                    농민 제출 자료 보기
+                    신고자 제출 자료 보기
                   </span>
                 </span>
                 <FigmaIcon name="icon-chevron-muted" size={18} />
@@ -433,7 +433,7 @@ export function InspectorWorkspace({ report, visits, observations, disasterType,
             <div className="krds-warn-box">
               <strong className="text-[14px]">신고 면적은 참고용이에요</strong>
               <p className="text-[13px]">
-                농민 추정 면적은 {areaComparison}입니다. 직접 측정한 면적을 따로 남겨주세요.
+                신고자 추정 면적은 {areaComparison}입니다. 직접 측정한 면적을 따로 남겨주세요.
               </p>
             </div>
 
@@ -468,7 +468,7 @@ export function InspectorWorkspace({ report, visits, observations, disasterType,
               {[{ label: "최초 신고", item: initial, area: reportedArea }, { label: "추가 관찰", item: additional, area: followUpArea }].map(({ label, item, area }) => (
                 <div key={label} className="inspector-card min-w-0 gap-2 p-3">
                   <strong>{item ? `${formatShortDate(item.observedAt ?? item.submittedAt)} · ${label}` : label}</strong>
-                  <span className="text-[13px] text-[var(--krds-muted)]">농민 추정 {area}</span>
+                  <span className="text-[13px] text-[var(--krds-muted)]">신고자 추정 {area}</span>
                   <EvidenceGrid evidences={item?.evidences ?? []} />
                 </div>
               ))}
@@ -723,11 +723,11 @@ export function InspectorWorkspace({ report, visits, observations, disasterType,
             <ReportSteps step={2} labels={INSPECTOR_STEPS} tone="blue" />
             <div>
               <h1 className="screen-title">직접 측정한 면적을 적어요</h1>
-              <p className="support-text">측정값은 농민 추정치와 구분해 저장해요.</p>
+              <p className="support-text">측정값은 신고자 추정치와 구분해 저장해요.</p>
             </div>
 
             <div className="callout-neutral">
-              <span className="text-[12px] text-[var(--krds-muted)]">농민 추정 면적 (참고)</span>
+              <span className="text-[12px] text-[var(--krds-muted)]">신고자 추정 면적 (참고)</span>
               <strong className="text-[17px]">{areaComparison}</strong>
             </div>
 
@@ -856,7 +856,7 @@ export function InspectorWorkspace({ report, visits, observations, disasterType,
                 <div className="krds-info-box">
                   <strong className="text-[14px]">조사 결과와 근거가 연결돼요</strong>
                   <p className="text-[13px]">
-                    현장 확인 사진으로 저장됩니다. 농민 제출 사진은 기존 신고에 별도로 보관돼요.
+                    현장 확인 사진으로 저장됩니다. 신고자 제출 사진은 기존 신고에 별도로 보관돼요.
                   </p>
                 </div>
 
@@ -1004,14 +1004,14 @@ export function InspectorWorkspace({ report, visits, observations, disasterType,
             <ReportSteps step={3} labels={INSPECTOR_STEPS} tone="blue" />
             <div>
               <h1 className="screen-title">조사 내용을 확인해요</h1>
-              <p className="support-text">{caseName} · 직접 측정과 농민 추정을 나눠 표시합니다.</p>
+              <p className="support-text">{caseName} · 직접 측정과 신고자 추정을 나눠 표시합니다.</p>
             </div>
 
             <div className="krds-info-box">
               <span className="text-[13px]">현장에서 직접 측정</span>
               <strong className="text-[28px] text-[var(--krds-text)]">{formattedMeasured}</strong>
               <span className="text-[13px] text-[var(--krds-text-2)]">
-                농민 추정 · {areaComparison}
+                신고자 추정 · {areaComparison}
               </span>
             </div>
 

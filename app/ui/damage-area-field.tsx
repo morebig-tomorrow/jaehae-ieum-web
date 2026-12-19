@@ -80,7 +80,7 @@ export function DamageAreaField({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <label htmlFor={`area-input-${name}`} className="text-base font-bold text-[var(--foreground)]">
           {label}
-          <span className="ml-2 text-xs font-normal text-[var(--muted)]">농민 추정</span>
+          <span className="ml-2 text-xs font-normal text-[var(--muted)]">신고자 추정</span>
         </label>
         <div className="inline-flex rounded-xl border border-[var(--line)] bg-[var(--fill)] p-0.5" role="group" aria-label="면적 단위 선택">
           <button
