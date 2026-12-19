@@ -127,9 +127,9 @@ export function EvidenceScreen({ visit, observations, onStart }: { visit: Case; 
         <p className="ins-sub">{visit.name} 농가 · 신고에 첨부한 사진 ({visit.parcels.length}필지)</p>
       </div>
 
-      {observations.map((observation) => (
+      {observations.filter(({ observationType }) => observationType === "INITIAL").map((observation) => (
         <section key={observation.id} className="ins-card">
-          <h3>{formatShortDate(observation.observedAt ?? observation.submittedAt)} · {observation.observationType === "INITIAL" ? "최초 신고" : "추가 관찰"}</h3>
+          <h3>{formatShortDate(observation.observedAt ?? observation.submittedAt)} · 최초 신고</h3>
           <p>신고자 추정 {formatArea(observation.estimatedDamageAreaM2)}</p>
           {observation.evidences.length ? (
             <ul className="ins-photos">
