@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { api } from "../lib/api";
+import { photoDamageFindings, photoDamageStatus } from "../lib/photo-damage";
 import { Skeleton } from "../ui/parts";
 import { OfficialWorkspace, VIRTUAL_FARMER_PREFIX } from "./official-workspace";
 
@@ -10,16 +11,28 @@ async function OfficialLoader() {
   ]);
   // 가상 신고(seed)에는 보완 요청이 없으므로 실제로 들어온 신고만 보완 상태를 묻는다.
   const real = reports.filter((r) => !r.farmerId.startsWith(VIRTUAL_FARMER_PREFIX));
-  const supplements = (
-    await Promise.all(real.map((r) => api.supplements(r.id).catch(() => [])))
-  ).flat();
-  const pendingSupplementReportIds = supplements
-    .filter((s) => s.reviewStatus === "PENDING")
-    .map((s) => s.reportId);
+  const cases = await Promise.all(real.map(async (report) => {
+    const [supplements, detail] = await Promise.all([
+      api.supplements(report.id).catch(() => []),
+      api.report(report.id).catch(() => null),
+    ]);
+    const findings = detail ? photoDamageFindings(detail.latestReview, detail.initialObservation.evidences) : [];
+    return {
+      reportId: report.id,
+      pending: supplements.some((item) => item.reviewStatus === "PENDING"),
+      photoDamage: {
+        status: photoDamageStatus(findings),
+        symptoms: Array.from(new Set(findings.map(({ phenomenon }) => phenomenon))).join(" · "),
+      },
+    };
+  }));
+  const pendingSupplementReportIds = cases.filter(({ pending }) => pending).map(({ reportId }) => reportId);
+  const photoDamageByReport = Object.fromEntries(cases.map(({ reportId, photoDamage }) => [reportId, photoDamage]));
   return (
     <OfficialWorkspace
       liveReports={reports}
       teams={teams}
+      photoDamageByReport={photoDamageByReport}
       pendingSupplementReportIds={pendingSupplementReportIds}
     />
   );

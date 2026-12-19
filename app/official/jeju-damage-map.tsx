@@ -2,6 +2,7 @@
 
 import { type PointerEvent as ReactPointerEvent, useEffect, useMemo, useRef, useState } from "react";
 
+import { PHOTO_DAMAGE_STYLE, type PhotoDamageStatus } from "../lib/photo-damage";
 import { MAP_REGIONS, MAP_SIZE, type MapRegion } from "./jeju-regions";
 
 export type MapCase = {
@@ -12,26 +13,17 @@ export type MapCase = {
   village?: string | null;
   /** 농민이 추정한 피해 면적. 공식 판정값이 아니다. */
   damageAreaM2?: number | null;
-  cultivationAreaM2?: number | null;
+  photoDamageStatus: PhotoDamageStatus;
 };
 
 export type DamageLevel = "severe" | "caution" | "minor" | "none";
 
-export const DAMAGE_STYLE: Record<DamageLevel, { fill: string; stroke: string; dot: string; label: string }> = {
-  severe: { fill: "#FBD3CC", stroke: "#D7261E", dot: "#D7261E", label: "심각" },
-  caution: { fill: "#FDE2C8", stroke: "#E8650F", dot: "#F2771A", label: "주의" },
-  minor: { fill: "#FFF2BF", stroke: "#D9A400", dot: "#E3AC00", label: "경미" },
-  none: { fill: "#F2F4F6", stroke: "#9DB0C4", dot: "#8A949E", label: "미확인" },
+export const DAMAGE_STYLE: Record<DamageLevel, { fill: string; stroke: string; label: string }> = {
+  severe: { fill: "#FBD3CC", stroke: "#D7261E", label: "심각" },
+  caution: { fill: "#FDE2C8", stroke: "#E8650F", label: "주의" },
+  minor: { fill: "#FFF2BF", stroke: "#D9A400", label: "경미" },
+  none: { fill: "#F2F4F6", stroke: "#9DB0C4", label: "미확인" },
 };
-
-/** 점 색: 신고별 피해 비율(농민 추정 피해 면적 / 경작 면적). 50% 이상 심각, 35~49% 주의, 35% 미만 경미. */
-export function caseDamageLevel(c: Pick<MapCase, "damageAreaM2" | "cultivationAreaM2">): DamageLevel {
-  if (!c.damageAreaM2 || !c.cultivationAreaM2) return "none";
-  const ratio = c.damageAreaM2 / c.cultivationAreaM2;
-  if (ratio >= 0.5) return "severe";
-  if (ratio >= 0.35) return "caution";
-  return "minor";
-}
 
 /** 읍면 색: 읍면 안 신고의 농민 추정 피해 면적 합계. 2ha 이상 심각, 1~2ha 주의, 1ha 미만 경미. */
 export function regionDamageLevel(totalDamageM2: number): DamageLevel {
@@ -190,7 +182,7 @@ export function JejuDamageMap({
           region,
           level: regionDamageLevel(totalDamage),
           totalDamage,
-          dots: inRegion.map((c) => ({ ...c, at: positions.get(c.id)!, level: caseDamageLevel(c) })),
+          dots: inRegion.map((c) => ({ ...c, at: positions.get(c.id)! })),
         };
       }),
     [cases],
@@ -321,18 +313,26 @@ export function JejuDamageMap({
                         cx={dot.at[0]}
                         cy={dot.at[1]}
                         r={dotRadius}
-                        fill={active ? "#256EF4" : DAMAGE_STYLE[dot.level].dot}
+                        fill={PHOTO_DAMAGE_STYLE[dot.photoDamageStatus].color}
                         stroke="#fff"
                         strokeWidth={1.2 / view.k}
                         className="jeju-map-dot"
                         role="button"
-                        tabIndex={-1}
+                        tabIndex={0}
+                        aria-pressed={active}
                         aria-label={dot.label}
                         onClick={(event) => {
                           event.stopPropagation();
                           if (dragged()) return;
                           onSelectRegion(region.name);
                           onSelectCase(dot.id);
+                        }}
+                        onKeyDown={(event) => {
+                          if (event.key === "Enter" || event.key === " ") {
+                            event.preventDefault();
+                            onSelectRegion(region.name);
+                            onSelectCase(dot.id);
+                          }
                         }}
                       >
                         <title>{dot.label}</title>
