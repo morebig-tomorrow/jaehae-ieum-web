@@ -5,6 +5,7 @@ import { api } from "@/app/lib/api";
 import { formatArea, formatShortDate } from "@/app/lib/format";
 import { getDemoReport } from "@/app/lib/report-page";
 import { DesignHeader } from "@/app/ui/design-shell";
+import { FigmaIcon } from "@/app/ui/figma-icon";
 import { Skeleton } from "@/app/ui/parts";
 
 type SavedPageProps = PageProps<"/reports/[id]/observations/[observationId]/saved">;
@@ -13,35 +14,86 @@ async function SavedObservation({ params }: Pick<SavedPageProps, "params">) {
   const { id, observationId } = await params;
   const { report } = await getDemoReport(id);
   const timeline = await api.timeline(report.id);
-  const entry = timeline.entries.find(({ observation }) => (
-    observation.observationType === "FOLLOW_UP" && String(observation.id) === observationId
-  ));
+  const entry = timeline.entries.find(
+    ({ observation }) =>
+      observation.observationType === "FOLLOW_UP" && String(observation.id) === observationId,
+  );
   if (!entry) notFound();
 
-  const { observation, analyses } = entry;
-  const comparison = analyses.findLast(({ agentType }) => agentType === "TEMPORAL");
-  const recommended = comparison?.result && "supplement_recommended" in comparison.result
-    && comparison.result.supplement_recommended;
+  const { observation } = entry;
 
   return (
     <>
-      <DesignHeader outcome title="추가 기록 결과" />
-      <main className="farmer-width farmer-main">
-        <p className="outcome-badge">✓ 저장 완료</p>
-        <h1 className="screen-title">추가 기록을 남겼어요</h1>
-        <p className="support-text">{formatShortDate(report.reportedAt)} 신고에 {formatShortDate(observation.observedAt)} 기록을 연결했어요.</p>
-        <div className="report-summary observation-card">
-          <h2>{[report.region, report.cropType].filter(Boolean).join(" · ") || "피해 기록"}</h2>
-          <p className="my-2 font-bold">{report.reportNumber} · {recommended ? "보완 검토 권고" : "기록 완료"}</p>
-          <p className="support-text">농민 추정 {formatArea(observation.estimatedDamageAreaM2)} · 사진 {observation.evidences.length}장</p>
-        </div>
-        <p className="support-text">처음 신고한 내용과 추가 기록을 나란히 확인할 수 있어요.</p>
-        <Link className="design-button primary" href={`/reports/${report.id}`}>날짜별 피해 기록 보기</Link>
-      </main>
+      <DesignHeader
+        back={`/reports/${report.id}`}
+        title="추가 기록 결과"
+        borderless
+        farmerNavActive="schedule"
+      />
+      <div className="farmer-home-surface">
+        <main className="farmer-width farmer-responsive-width farmer-main farmer-responsive-main">
+          <div className="mx-auto w-full max-w-[540px]">
+            <section className="farmer-page-card">
+              <FigmaIcon name="2d-check-complete" size={48} />
+              <div>
+                <h1 className="screen-title">추가 기록을 남겼어요</h1>
+                <p className="support-text">
+                  {formatShortDate(report.reportedAt)} 원본 신고와{" "}
+                  {formatShortDate(observation.observedAt)} 추가 기록이 하나의 신고번호로 연결됐어요.
+                </p>
+              </div>
+
+              <div className="report-summary">
+                <dl>
+                  <div>
+                    <dt>신고번호</dt>
+                    <dd>{report.reportNumber ?? `#${report.id}`}</dd>
+                  </div>
+                  <div>
+                    <dt>누적 추정 면적</dt>
+                    <dd>{formatArea(observation.estimatedDamageAreaM2)}</dd>
+                  </div>
+                  <div>
+                    <dt>첨부 사진</dt>
+                    <dd>총 {observation.evidences.length}장</dd>
+                  </div>
+                </dl>
+              </div>
+
+              <div className="callout-amber">
+                <div className="callout-amber-title">
+                  <FigmaIcon name="2d-notice-warn" size={22} />
+                  담당자가 자료를 검토해요
+                </div>
+                <p>관찰 기록으로 보관됐어요. 공식 보완 접수는 관할 담당자가 확인합니다.</p>
+              </div>
+
+              <div className="mt-2 space-y-2">
+                <Link className="design-button primary" href={`/reports/${report.id}`}>
+                  날짜별 기록 보기
+                </Link>
+                <Link className="design-button ghost" href="/farmer">
+                  홈으로 돌아가기
+                </Link>
+              </div>
+            </section>
+          </div>
+        </main>
+      </div>
     </>
   );
 }
 
 export default function Page({ params }: SavedPageProps) {
-  return <Suspense fallback={<main className="farmer-width farmer-main"><Skeleton /></main>}><SavedObservation params={params} /></Suspense>;
+  return (
+    <Suspense
+      fallback={
+        <main className="farmer-width farmer-main">
+          <Skeleton />
+        </main>
+      }
+    >
+      <SavedObservation params={params} />
+    </Suspense>
+  );
 }

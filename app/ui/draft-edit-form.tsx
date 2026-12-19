@@ -2,8 +2,9 @@
 
 import { useActionState } from "react";
 
+import { getDisasterFormConfig } from "../lib/disaster-forms";
 import { toLocalInput } from "../lib/format";
-import { REGION_OPTIONS, SYMPTOM_OPTIONS } from "../lib/labels";
+import { REGION_OPTIONS } from "../lib/labels";
 import type { FormState, Observation, Report } from "../lib/types";
 import { SubmitButton } from "./buttons";
 import { Field, Notice, inputClass } from "./parts";
@@ -14,15 +15,20 @@ export function DraftEditForm({
   action,
   report,
   initial,
+  disasterType,
 }: {
   action: (prev: FormState, formData: FormData) => Promise<FormState>;
   report: Report;
   initial: Observation;
+  disasterType?: string;
 }) {
   const [state, formAction] = useActionState(action, undefined);
   const v = state?.values;
+  const symptomOptions = getDisasterFormConfig(disasterType).symptoms;
   const symptoms = v ? (v.symptoms ?? "").split(",") : initial.symptoms;
-  const other = v ? v.otherSymptoms : initial.symptoms.filter((s) => !SYMPTOM_OPTIONS.includes(s)).join(", ");
+  const other = v
+    ? v.otherSymptoms
+    : initial.symptoms.filter((s) => !symptomOptions.includes(s)).join(", ");
   return (
     <form action={formAction} className="space-y-4">
       <Field label="농지 위치">
@@ -50,7 +56,7 @@ export function DraftEditForm({
       <Field label="피해를 본 날짜">
         <input name="observedAt" type="datetime-local" defaultValue={v?.observedAt ?? (initial.observedAt ? toLocalInput(initial.observedAt) : "")} className={inputClass} />
       </Field>
-      <SymptomFields checked={symptoms} other={other} />
+      <SymptomFields options={symptomOptions} checked={symptoms} other={other} />
       <Field label="설명">
         <textarea name="description" rows={3} defaultValue={v?.description ?? initial.description ?? ""} className={inputClass} />
       </Field>

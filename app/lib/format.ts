@@ -26,9 +26,29 @@ export function formatDate(value: string | null | undefined) {
   return value ? dateOnly.format(new Date(`${value}T00:00:00+09:00`)) : "미확인";
 }
 
+export const M2_PER_PYEONG = 3.305785;
+
+/** 제곱미터를 평(반올림 정수)으로 바꾼다. 값이 없으면 null을 돌려준다. */
+export function toPyeong(m2: number | null | undefined) {
+  if (m2 == null || !Number.isFinite(m2) || m2 <= 0) return null;
+  return Math.round(m2 / M2_PER_PYEONG);
+}
+
 /** 면적. 값이 없으면 0이 아니라 미확인으로 보여준다. */
 export function formatArea(value: number | null | undefined) {
   return value == null ? "미확인" : `${value.toLocaleString("ko-KR")}㎡`;
+}
+
+/** datetime-local 값("2026-12-07T09:00")의 날짜만 며칠 옮긴다. */
+export function shiftLocalDate(local: string, daysDelta: number) {
+  const [datePart, timePart = "09:00"] = local.split("T");
+  const [y, m, d] = datePart.split("-").map(Number);
+  if (!y || !m || !d) return local;
+  const shifted = new Date(Date.UTC(y, m - 1, d + daysDelta));
+  const yyyy = shifted.getUTCFullYear();
+  const mm = String(shifted.getUTCMonth() + 1).padStart(2, "0");
+  const dd = String(shifted.getUTCDate()).padStart(2, "0");
+  return `${yyyy}-${mm}-${dd}T${timePart.slice(0, 5)}`;
 }
 
 /** datetime-local 입력값("2026-12-07T08:00")을 한국 시간 ISO 문자열로 바꾼다. */
