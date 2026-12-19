@@ -16,7 +16,7 @@ interface ShotGuide {
   sampleSrc: string;
   sampleAlt: string;
   checks: string[];
-  avoid: string;
+  avoid: string[];
 }
 
 const SHOTS: ShotGuide[] = [
@@ -32,7 +32,7 @@ const SHOTS: ShotGuide[] = [
       "주변 잎 2~3장도 함께",
       "위에서 비스듬히(45도 정도)",
     ],
-    avoid: "너무 가까우면 초점이 흐려져요. 한 뼘 반 정도 떨어지세요.",
+    avoid: ["30cm보다 가까이 대면 초점이 흐려져요", "손가락이나 그림자가 상처를 가리지 않게"],
   },
   {
     id: "WHOLE_TREE",
@@ -46,7 +46,7 @@ const SHOTS: ShotGuide[] = [
       "상처 난 열매가 여러 개 보이게",
       "바닥에 떨어진 열매도 함께",
     ],
-    avoid: "나뭇잎이 화면을 가리면 피해 열매가 안 보여요.",
+    avoid: ["잎이 화면을 가리면 피해 열매가 안 보여요", "나무 꼭대기나 밑동이 잘리지 않게"],
   },
   {
     id: "FIELD_OVERVIEW",
@@ -60,15 +60,51 @@ const SHOTS: ShotGuide[] = [
       "돌담·하우스 등 밭 경계가 보이게",
       "피해가 몰린 쪽을 향해서",
     ],
-    avoid: "하늘만 넓게 나오지 않게 휴대폰을 조금 아래로 향하세요.",
+    avoid: ["하늘만 넓게 나오지 않게 조금 아래로", "한 그루만 크게 찍으면 밭 위치를 알기 어려워요"],
   },
 ];
 
-const COMMON_TIPS = [
-  "그늘이나 흐린 날 자연광에서",
-  "플래시는 끄고",
-  "두 손으로 잡고 흔들리지 않게",
+const COMMON_TIPS: { label: string; icon: "sun" | "flash" | "hands" }[] = [
+  { label: "밝은 자연광", icon: "sun" },
+  { label: "플래시 끄기", icon: "flash" },
+  { label: "두 손으로 고정", icon: "hands" },
 ];
+
+function TipIcon({ icon }: { icon: "sun" | "flash" | "hands" }) {
+  const common = {
+    viewBox: "0 0 24 24",
+    width: 22,
+    height: 22,
+    fill: "none",
+    stroke: "currentColor",
+    strokeWidth: 1.9,
+    strokeLinecap: "round" as const,
+    strokeLinejoin: "round" as const,
+    "aria-hidden": true,
+  };
+  if (icon === "sun") {
+    return (
+      <svg {...common}>
+        <circle cx="12" cy="12" r="4" />
+        <path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4" />
+      </svg>
+    );
+  }
+  if (icon === "flash") {
+    return (
+      <svg {...common}>
+        <path d="M13 3L6 13h5l-1 8 7-10h-5l1-8z" />
+        <path d="M4 4l16 16" />
+      </svg>
+    );
+  }
+  return (
+    <svg {...common}>
+      <rect x="7.5" y="3" width="9" height="15" rx="2" />
+      <path d="M5 11v5.5A4.5 4.5 0 0 0 9.5 21h5a4.5 4.5 0 0 0 4.5-4.5V11" />
+    </svg>
+  );
+}
 
 /**
  * 사진 화면·홈 화면에서 여는 촬영 방법 시트.
@@ -178,28 +214,44 @@ export function PhotoTipsSheet({
                 </li>
               ))}
             </ul>
-            <div className="mt-3.5 flex items-start gap-2.5 border-t border-[#F2F4F6] pt-3.5 text-[14.5px] leading-snug text-[#4E5968]">
-              <span
-                aria-hidden="true"
-                className="mt-[2px] flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#FEECEC] text-[#D93025]"
-              >
-                <svg width="10" height="10" viewBox="0 0 12 12" fill="none">
-                  <path
-                    d="M3 3l6 6M9 3L3 9"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                  />
+            <div className="mt-4 rounded-2xl bg-[#FFF5F5] px-4 py-3.5">
+              <p className="flex items-center gap-1.5 text-[14px] font-bold text-[#D93025]">
+                <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
+                  <circle cx="12" cy="12" r="9" />
+                  <path d="M6 6l12 12" />
                 </svg>
-              </span>
-              <span>{shot.avoid}</span>
+                이렇게 찍으면 안 돼요
+              </p>
+              <ul className="mt-2 space-y-1.5">
+                {shot.avoid.map((item) => (
+                  <li key={item} className="flex items-start gap-2 text-[14.5px] leading-snug text-[#4E5968]">
+                    <span aria-hidden="true" className="mt-[8px] h-1 w-1 shrink-0 rounded-full bg-[#D93025]/60" />
+                    {item}
+                  </li>
+                ))}
+              </ul>
             </div>
           </>
         ) : (
           <p className="mt-3 text-[16px] text-[var(--foreground-2)]">{PHOTO_CHECK_GUIDE[activeSubject]}</p>
         )}
 
-        <p className="mt-4 text-[13px] text-[var(--muted)]">{COMMON_TIPS.join(" · ")}</p>
+        <div className="mt-4">
+          <p className="text-[13px] font-semibold text-[var(--muted)]">어떤 사진이든 공통으로</p>
+          <ul className="mt-2 grid grid-cols-3 gap-2">
+            {COMMON_TIPS.map((tip) => (
+              <li
+                key={tip.label}
+                className="flex flex-col items-center gap-1.5 rounded-xl bg-[#F7F8F9] px-2 py-3 text-center text-[13px] font-semibold text-[#333D4B]"
+              >
+                <span className="text-[#4E5968]">
+                  <TipIcon icon={tip.icon} />
+                </span>
+                {tip.label}
+              </li>
+            ))}
+          </ul>
+        </div>
 
         <button type="button" onClick={onClose} className="design-button primary mt-5 w-full">
           알겠어요
@@ -223,21 +275,12 @@ export function AiCameraGuideButton() {
         className="inline-flex min-h-[30px] shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-full bg-[#F2F4F6] px-2.5 text-[12px] font-semibold text-[#333D4B] transition hover:bg-[#E5E8EB]"
         title="피해 사진을 어떻게 찍어야 하는지 예시와 요령을 확인해요"
       >
-        <svg
-          aria-hidden="true"
-          viewBox="0 0 20 20"
-          width="14"
-          height="14"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.8"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        >
-          <path d="M3.5 6.8A1.8 1.8 0 0 1 5.3 5h1.5l1-1.5h4.4l1 1.5h1.5a1.8 1.8 0 0 1 1.8 1.8v7.4a1.8 1.8 0 0 1-1.8 1.8H5.3a1.8 1.8 0 0 1-1.8-1.8V6.8Z" />
-          <circle cx="10" cy="10.5" r="2.6" />
+        <svg aria-hidden="true" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <circle cx="12" cy="12" r="9" />
+          <path d="M9.6 9.3a2.5 2.5 0 014.8.9c0 1.7-2.4 2.2-2.4 3.6" />
+          <circle cx="12" cy="17" r="0.6" fill="currentColor" />
         </svg>
-        촬영 가이드
+        어떻게 찍나요?
       </button>
       <PhotoTipsSheet open={open} subject="CLOSE_UP" allowSwitch onClose={close} />
     </>

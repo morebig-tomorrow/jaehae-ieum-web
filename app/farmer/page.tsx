@@ -10,8 +10,11 @@ import {
 import { getFarmerProfile } from "../lib/farmer-session";
 import { formatArea, formatShortDate } from "../lib/format";
 import { FarmerNav } from "../ui/design-shell";
-import { DisasterPeriodBanner } from "../ui/disaster-period-banner";
-import { AiCameraGuideButton } from "../ui/photo-tips-sheet";
+import {
+  FarmerHomeBannerCarousel,
+  type HomeBannerSlide,
+} from "../ui/farmer-home-banner-carousel";
+import { FarmerAppHeader } from "../ui/farmer-app-header";
 import { FarmerOnboarding } from "../ui/farmer-onboarding";
 import { FarmerParcelSlider } from "../ui/farmer-parcel-slider";
 import { FigmaIcon } from "../ui/figma-icon";
@@ -44,25 +47,18 @@ async function FarmerHome({
   // 최초 방문 또는 초기화 직후: 웹 헤더·하단 탭 바 없는 풀블리드 토스 온보딩 화면
   if (!profile) {
     const safeNext = next && next.startsWith("/") && !next.startsWith("//") ? next : "/farmer";
-    return (
-      <FarmerOnboarding
-        nextPath={safeNext}
-        openDisasterLabel={primaryOpen?.form.label}
-        openDisasterBadge={primaryOpen?.period.badgeText}
-        openDisasterDays={primaryOpen?.period.daysRemaining}
-        openDisasterDeadline={primaryOpen ? formatShortDate(primaryOpen.disaster.reportingDeadline) : undefined}
-      />
-    );
+    return <FarmerOnboarding nextPath={safeNext} />;
   }
 
   const report = reports.find(({ status }) => status !== "DRAFT");
   const timeline = report ? await api.timeline(report.id) : null;
   const primaryRegion = profile.parcels[0]?.region || report?.region;
-  const regionLabel = primaryRegion ? `서귀포시 ${primaryRegion}` : "서귀포시 남원읍";
 
-  const newReportBase = activeDisaster
-    ? `/reports/new?disasterId=${activeDisaster.disaster.id}`
-    : "/reports/new";
+  // 열린 재해가 둘 이상이면 신고서 앞의 재해 선택 화면으로 보낸다.
+  const newReportBase =
+    openDisasters.length > 1 || !activeDisaster
+      ? "/reports/new"
+      : `/reports/new?disasterId=${activeDisaster.disaster.id}`;
   const parcels = profile.parcels;
 
   const latestArea =
@@ -74,51 +70,66 @@ async function FarmerHome({
   const damagePct =
     cultivation && latestArea ? Math.min(100, Math.round((latestArea / cultivation) * 100)) : null;
 
+  const bannerSlides: HomeBannerSlide[] = [
+    ...(openDisasters.length > 0
+      ? openDisasters.map(({ disaster, form, period }) => ({
+          id: `disaster-${disaster.id}`,
+          tone: "dark" as const,
+          eyebrow:
+            period.daysRemaining === 0
+              ? `오늘 마감 · ${formatShortDate(disaster.reportingDeadline)}까지`
+              : `${period.badgeText} · ${formatShortDate(disaster.reportingDeadline)}까지`,
+          title: `${form.label} 피해 신고를 받고 있어요`,
+          subtitle: `${formatShortDate(disaster.occurredAt)} 발생 · 지금 바로 신고하기`,
+          icon: form.icon,
+          href: `/reports/new?disasterId=${disaster.id}`,
+        }))
+      : activeDisaster
+        ? [
+            {
+              id: `disaster-closed-${activeDisaster.disaster.id}`,
+              tone: "neutral" as const,
+              eyebrow: `${formatShortDate(activeDisaster.disaster.reportingDeadline)} 마감`,
+              title: `${activeDisaster.form.label} 최초 신고 기간이 끝났어요`,
+              subtitle: "기존 신고 내역에서 추가 기록을 확인할 수 있어요",
+              icon: activeDisaster.form.icon,
+              href: "/reports",
+            },
+          ]
+        : []),
+    {
+      id: "photo-guide",
+      tone: "neutral",
+      eyebrow: "촬영 가이드",
+      title: "피해 사진 3장, 이렇게 찍어 보세요",
+      subtitle: "피해 부위 · 나무 전체 · 밭 전경 예시 보기",
+      icon: "2d-camera",
+      action: "photo-guide",
+    },
+    {
+      id: "reports-status",
+      tone: "blue",
+      eyebrow: "내 신고 현황",
+      title: "접수부터 현장조사까지 한눈에",
+      subtitle: "신고서 진행 상태와 처리 내역 확인하기",
+      icon: "2d-report",
+      href: "/reports",
+    },
+  ];
+
   return (
     <>
-      {/* 네이티브 모바일 앱 상단 바 (웹 브랜드 헤더 없이 위치·사용자 중심 1줄) */}
-      <div className="mobile-app-bar border-b border-[var(--line)]">
-        <div className="mobile-app-bar-inner px-5">
-          <form action={resetFarmerProfile}>
-            <button
-              type="submit"
-              className="inline-flex min-w-0 cursor-pointer items-center gap-1.5 whitespace-nowrap text-[15px] font-bold text-[var(--foreground)] transition hover:opacity-75"
-              title="등록한 농가 정보를 비우고 처음부터 다시 테스트합니다"
-            >
-              <FigmaIcon name="icon-pin-dark" size={18} />
-              {regionLabel}
-            </button>
-          </form>
-          <div className="flex items-center gap-1.5">
-            <AiCameraGuideButton />
-          </div>
-        </div>
-      </div>
+      <FarmerAppHeader region={primaryRegion} resetAction={resetFarmerProfile} />
 
       <main className="mobile-app-body with-nav">
         <div className="px-5 pt-4">
           <PwaInstallBanner />
         </div>
 
-        {/* 인사와 진행 중인 재해 신고기간 */}
+        {/* 인사와 자동 슬라이드 안내 배너 */}
         <section className="space-y-5 bg-white px-5 py-5" aria-label="내 시설과 피해 신고">
           <div className="space-y-4">
-            {primaryOpen ? (
-              <DisasterPeriodBanner
-                label={primaryOpen.form.label}
-                badgeText={primaryOpen.period.badgeText}
-                daysRemaining={primaryOpen.period.daysRemaining}
-                occurredText={formatShortDate(primaryOpen.disaster.occurredAt)}
-                deadlineText={formatShortDate(primaryOpen.disaster.reportingDeadline)}
-              />
-            ) : activeDisaster ? (
-              <DisasterPeriodBanner
-                label={activeDisaster.form.label}
-                badgeText={activeDisaster.period.badgeText}
-                deadlineText={formatShortDate(activeDisaster.disaster.reportingDeadline)}
-                closed
-              />
-            ) : null}
+            <FarmerHomeBannerCarousel slides={bannerSlides} />
             <h1 className="text-[23px] font-bold leading-[1.35] tracking-tight text-[var(--foreground)]">
               {profile.name}님, 피해가 있나요?
             </h1>
@@ -146,17 +157,40 @@ async function FarmerHome({
           </div>
 
           {openDisasters.length > 1 && (
-            <div className="flex flex-wrap items-center gap-1.5 pt-1 text-[12px]">
-              <span className="font-semibold text-[var(--muted)]">진행 중인 재해:</span>
-              {openDisasters.map(({ disaster, form, period }) => (
-                <Link
-                  key={disaster.id}
-                  href={`/reports/new?disasterId=${disaster.id}`}
-                  className="rounded-full bg-[var(--peach-soft)] px-2.5 py-1 font-bold text-[var(--active)] transition hover:brightness-[0.96]"
-                >
-                  {form.label} ({period.badgeText})
-                </Link>
-              ))}
+            <div className="space-y-2.5 pt-1">
+              <h2 className="text-[15px] font-bold text-[var(--foreground)]">
+                지금 신고를 받는 재해 <span className="text-[var(--accent)]">{openDisasters.length}</span>
+              </h2>
+              <ul className="-mx-5 flex snap-x gap-2.5 overflow-x-auto px-5 pb-1 [scrollbar-width:none]">
+                {openDisasters.map(({ disaster, form, period }) => {
+                  const urgent = period.daysRemaining <= 3;
+                  return (
+                    <li key={disaster.id} className="shrink-0 snap-start">
+                      <Link
+                        href={`/reports/new?disasterId=${disaster.id}`}
+                        className="flex w-[148px] flex-col gap-2 rounded-2xl border border-[var(--line)] bg-white p-3.5 transition hover:bg-[var(--fill)] active:scale-[0.98]"
+                      >
+                        <span className="flex items-center justify-between">
+                          <FigmaIcon name={form.icon} size={36} />
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[12px] font-bold tabular-nums ${
+                              urgent ? "bg-[#fdecec] text-[#d93025]" : "bg-[var(--fill)] text-[var(--foreground-2)]"
+                            }`}
+                          >
+                            {period.badgeText}
+                          </span>
+                        </span>
+                        <span>
+                          <strong className="block text-[16px] font-bold text-[var(--foreground)]">{form.label}</strong>
+                          <span className="mt-0.5 block text-[12.5px] text-[var(--muted)]">
+                            {formatShortDate(disaster.reportingDeadline)}까지 신고
+                          </span>
+                        </span>
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
             </div>
           )}
         </section>

@@ -16,7 +16,6 @@ import { REGION_OPTIONS } from "../lib/labels";
 import type { Farmland } from "../lib/types";
 import { CheckMarkSvg, GovTaegeukIcon, type AgencyId } from "./agency-emblem";
 import { BankAccountPicker } from "./bank-account-picker";
-import { DisasterPeriodBanner } from "./disaster-period-banner";
 import { FigmaIcon } from "./figma-icon";
 import { Field, Notice, inputClass } from "./parts";
 import { PwaInstallBanner } from "./pwa-install-banner";
@@ -67,16 +66,8 @@ const FARMLAND_SYNC_SOURCES: readonly {
 
 export function FarmerOnboarding({
   nextPath = "/farmer",
-  openDisasterLabel,
-  openDisasterBadge,
-  openDisasterDays,
-  openDisasterDeadline,
 }: {
   nextPath?: string;
-  openDisasterLabel?: string;
-  openDisasterBadge?: string;
-  openDisasterDays?: number;
-  openDisasterDeadline?: string;
 }) {
   const [step, setStep] = useState<OnboardingStep>("terms");
 
@@ -332,16 +323,6 @@ export function FarmerOnboarding({
       {step === "terms" && (
         <div key="step-terms" className="toss-step-panel space-y-5">
           <div>
-            {openDisasterLabel && openDisasterBadge && (
-              <div className="mb-4">
-                <DisasterPeriodBanner
-                  label={openDisasterLabel}
-                  badgeText={openDisasterBadge}
-                  daysRemaining={openDisasterDays}
-                  deadlineText={openDisasterDeadline}
-                />
-              </div>
-            )}
             <h1 className="screen-title leading-[1.35]">
               피해 신고를 시작하려면
               <br />

@@ -8,21 +8,25 @@ import { createReport } from "../actions";
 import { getDisasterFormConfig, getReportingPeriodStatus } from "../lib/disaster-forms";
 import type { FarmerProfile } from "../lib/farmer-profile";
 import { PHOTO_CHECK_GUIDE, type GuidedPhotoSubject } from "../lib/photo-check";
-import { M2_PER_PYEONG, formatArea, formatShortDate, toPyeong } from "../lib/format";
+import { formatShortDate } from "../lib/format";
 import { maskAccount } from "../lib/banks";
 import { REGION_OPTIONS } from "../lib/labels";
 import type { Disaster, FarmlandDirectory } from "../lib/types";
-import { CheckMarkSvg } from "./agency-emblem";
 import { FormAiProgress } from "./ai-progress-overlay";
 import { FarmlandPicker } from "./farmland-picker";
 import { FigmaIcon } from "./figma-icon";
 import { Field, Notice, inputClass } from "./parts";
 import { PhotoTipsSheet } from "./photo-tips-sheet";
-import { VoiceDescriptionField } from "./voice-description-field";
+import {
+  DamageDetailsFields,
+  DamageDetailsHiddenInputs,
+  EMPTY_DAMAGE_DETAILS,
+  hasDamageDetails,
+  type DamageDetailsValue,
+} from "./damage-details-fields";
 
 export type WizardStep = "applicant" | "farmland" | "details" | "photos";
 
-type AreaChoice = "r30" | "r50" | "r70" | "custom" | "unknown";
 
 const STEP_META: Record<WizardStep, { index: number; label: string; prev: WizardStep | null }> = {
   applicant: { index: 1, label: "신청자 확인", prev: null },
@@ -37,6 +41,7 @@ export function ReportForm({
   profile,
   idempotencyKey,
   defaultDisasterId,
+  backHref = "/farmer",
   initialStep = "applicant",
   initialParcelId,
   initialFarmlandMode,
@@ -47,6 +52,8 @@ export function ReportForm({
   profile: FarmerProfile;
   idempotencyKey: string;
   defaultDisasterId: number;
+  /** 첫 단계의 뒤로 가기. 재해를 고르고 들어왔으면 재해 선택 화면으로 돌아간다 */
+  backHref?: string;
   initialStep?: WizardStep;
   initialParcelId?: string;
   initialFarmlandMode?: "registered" | "manual";
@@ -72,7 +79,8 @@ export function ReportForm({
   const [proxyPhone, setProxyPhone] = useState("");
   const [proxyRelation, setProxyRelation] = useState("");
   const [proxyRelationCustom, setProxyRelationCustom] = useState(false);
-  const [disasterId, setDisasterId] = useState(defaultDisasterId);
+  // 재해는 신고서 앞의 재해 선택 화면에서 고른다. 신고서 안에서는 바꾸지 않는다.
+  const disasterId = defaultDisasterId;
 
   // Step 2: 농지 선택
   const [farmlandMode, setFarmlandMode] = useState<"registered" | "manual">(
@@ -85,15 +93,8 @@ export function ReportForm({
   const [manualAreaM2, setManualAreaM2] = useState("");
 
   // Step 3: 피해 증상 · 추정 면적 (선택)
-  const [selectedSymptoms, setSelectedSymptoms] = useState<string[]>([]);
-  const [otherOpen, setOtherOpen] = useState(false);
-  const [otherSymptom, setOtherSymptom] = useState("");
-  const [estimatedAreaM2, setEstimatedAreaM2] = useState("");
-  const [areaChoice, setAreaChoice] = useState<AreaChoice | null>(null);
-  // 직접 입력: 농민은 평으로 말하는 경우가 많아 평을 기본으로 둔다. 저장은 항상 ㎡
-  const [customUnit, setCustomUnit] = useState<"pyeong" | "m2">("pyeong");
-  const [customValue, setCustomValue] = useState("");
-  const [description, setDescription] = useState("");
+  // 직접 입력 면적은 농민이 평으로 말하는 경우가 많아 평을 기본으로 둔다. 저장은 항상 ㎡
+  const [details, setDetails] = useState<DamageDetailsValue>(EMPTY_DAMAGE_DETAILS);
 
   // Step 4: 촬영 대상별 사진
   const photos = useRef(new Map<GuidedPhotoSubject, SelectedPhoto>());
@@ -153,65 +154,6 @@ export function ReportForm({
       ? selectedParcel.cropType
       : manualCropType.trim() || "작물";
 
-  function toggleSymptom(symptom: string) {
-    setSelectedSymptoms((prev) =>
-      prev.includes(symptom) ? prev.filter((item) => item !== symptom) : [...prev, symptom],
-    );
-  }
-
-  const hasCultivation = cultivationM2 != null && cultivationM2 > 0;
-  const ratioArea = (ratio: number) =>
-    hasCultivation ? Math.round((cultivationM2! * ratio) / 10) * 10 : null;
-  const areaOptions: { id: AreaChoice; label: string; sub?: string; ratio?: number }[] = [
-    ...(hasCultivation
-      ? [
-          { id: "r30" as const, label: "30% 정도", ratio: 0.3 },
-          { id: "r50" as const, label: "절반 정도", ratio: 0.5 },
-          { id: "r70" as const, label: "70% 정도", ratio: 0.7 },
-        ].map((item) => ({
-          ...item,
-          sub: `약 ${ratioArea(item.ratio)!.toLocaleString("ko-KR")}㎡ (${toPyeong(ratioArea(item.ratio))!.toLocaleString("ko-KR")}평)`,
-        }))
-      : []),
-    { id: "custom", label: "면적을 직접 적을게요" },
-    { id: "unknown", label: "잘 모르겠어요", sub: "현장조사에서 확인해요" },
-  ];
-
-  function applyCustom(raw: string, unit: "pyeong" | "m2") {
-    setCustomValue(raw);
-    const n = Number(raw);
-    if (!raw.trim() || !Number.isFinite(n) || n <= 0) {
-      setEstimatedAreaM2("");
-      return;
-    }
-    const m2 = unit === "pyeong" ? Math.round(n * M2_PER_PYEONG) : n;
-    setEstimatedAreaM2(String(m2));
-  }
-
-  function switchUnit(unit: "pyeong" | "m2") {
-    if (unit === customUnit) return;
-    setCustomUnit(unit);
-    // 이미 적은 값은 같은 면적이 되도록 새 단위로 바꿔 보여 준다
-    const m2 = Number(estimatedAreaM2);
-    if (estimatedAreaM2 && Number.isFinite(m2) && m2 > 0) {
-      setCustomValue(String(unit === "pyeong" ? Math.round(m2 / M2_PER_PYEONG) : m2));
-    }
-  }
-
-  const customM2 = Number(estimatedAreaM2) || 0;
-  const customOverTotal = hasCultivation && customM2 > cultivationM2!;
-
-  function chooseArea(id: AreaChoice) {
-    setAreaChoice(id);
-    const option = areaOptions.find((item) => item.id === id);
-    if (option?.ratio != null) setEstimatedAreaM2(String(ratioArea(option.ratio)));
-    else if (id === "unknown") setEstimatedAreaM2("");
-    else if (id === "custom" && areaChoice !== "custom") {
-      setCustomValue("");
-      setEstimatedAreaM2("");
-    }
-  }
-
   return (
     <form action={formAction} className="flex min-h-dvh flex-col bg-white">
       <FormAiProgress preset="report-create" />
@@ -229,18 +171,7 @@ export function ReportForm({
           <input type="hidden" name="cultivationAreaM2" value={manualAreaM2} />
         </>
       )}
-      {estimatedAreaM2.trim() !== "" && (
-        <input type="hidden" name="initialDamageAreaM2" value={estimatedAreaM2.trim()} />
-      )}
-      {description.trim() !== "" && (
-        <input type="hidden" name="description" value={description.trim()} />
-      )}
-      {selectedSymptoms.map((symptom) => (
-        <input key={symptom} type="hidden" name="symptoms" value={symptom} />
-      ))}
-      {otherOpen && otherSymptom.trim() && (
-        <input type="hidden" name="otherSymptoms" value={otherSymptom.trim()} />
-      )}
+      <DamageDetailsHiddenInputs value={details} />
 
       {/* 네이티브 모바일 앱 단일 상단 바 + 풀폭 3px 진행률 바 */}
       <div className="mobile-app-bar">
@@ -262,8 +193,8 @@ export function ReportForm({
               </button>
             ) : (
               <Link
-                href="/farmer"
-                aria-label="신고자 홈으로"
+                href={backHref}
+                aria-label={backHref === "/farmer" ? "신고자 홈으로" : "재해 다시 고르기"}
                 className="flex h-9 w-9 items-center justify-center rounded-full text-[var(--foreground)] transition hover:bg-[var(--fill)]"
               >
                 <FigmaIcon name="icon-arrow-left" size={22} />
@@ -318,29 +249,6 @@ export function ReportForm({
             </p>
           </div>
 
-          {disasters.length > 1 && (
-            <Field label="신고할 재해 사건">
-              <select
-                className={inputClass}
-                value={disaster.id}
-                disabled={pending}
-                onChange={(event) => {
-                  photos.current.clear();
-                  setPhotoCount(0);
-                  setTakenSubjects(new Set());
-                  setPhotoIndex(0);
-                  setSelectedSymptoms([]);
-                  setDisasterId(Number(event.target.value));
-                }}
-              >
-                {disasters.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.name}
-                  </option>
-                ))}
-              </select>
-            </Field>
-          )}
 
           {!period.isOpen && (
             <Notice>
@@ -641,177 +549,12 @@ export function ReportForm({
             <p className="support-text mt-1">아는 만큼만 골라 주세요. 모두 건너뛰어도 돼요.</p>
           </div>
 
-          {/* 증상: 여러 개 고르는 칩 */}
-          <section className="space-y-3" aria-labelledby="symptom-heading">
-            <h2 id="symptom-heading" className="text-[17px] font-bold text-[var(--foreground)]">
-              보이는 증상
-              <span className="ml-1.5 text-[13px] font-medium text-[var(--subtle)]">여러 개 선택</span>
-            </h2>
-            <div className="flex flex-wrap gap-2">
-              {guide.symptoms.map((symptom) => {
-                const active = selectedSymptoms.includes(symptom);
-                return (
-                  <button
-                    key={symptom}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => toggleSymptom(symptom)}
-                    className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full px-4 py-2.5 text-[15px] font-semibold transition ${
-                      active
-                        ? "bg-[var(--foreground)] text-white"
-                        : "bg-[var(--fill)] text-[var(--foreground-2)] hover:bg-[var(--fill-soft)]"
-                    }`}
-                  >
-                    {active && <CheckMarkSvg size={14} />}
-                    {symptom}
-                  </button>
-                );
-              })}
-              <button
-                type="button"
-                aria-pressed={otherOpen}
-                aria-expanded={otherOpen}
-                onClick={() => setOtherOpen((open) => !open)}
-                className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full px-4 py-2.5 text-[15px] font-semibold transition ${
-                  otherOpen
-                    ? "bg-[var(--foreground)] text-white"
-                    : "bg-[var(--fill)] text-[var(--foreground-2)] hover:bg-[var(--fill-soft)]"
-                }`}
-              >
-                {otherOpen && <CheckMarkSvg size={14} />}
-                기타
-              </button>
-            </div>
-            {otherOpen && (
-              <label className="block pt-1">
-                <span className="sr-only">기타 증상</span>
-                <input
-                  type="text"
-                  value={otherSymptom}
-                  onChange={(e) => setOtherSymptom(e.target.value)}
-                  placeholder="어떤 증상인지 적어 주세요 (예: 열매 갈라짐)"
-                  autoFocus
-                  className="block w-full border-0 border-b-2 border-[var(--line-strong)] bg-transparent px-0 py-2 text-[17px] font-semibold text-[var(--foreground)] outline-none transition placeholder:font-normal placeholder:text-[#c9cfd6] focus:border-[var(--accent)]"
-                />
-              </label>
-            )}
-          </section>
-
-          {/* 피해 범위: 한 줄씩 고르는 목록. 직접 입력은 고를 때만 펼친다 */}
-          <section className="space-y-3" aria-labelledby="area-heading">
-            <h2 id="area-heading" className="text-[17px] font-bold text-[var(--foreground)]">
-              전체 중 얼마나 상했나요?
-            </h2>
-            <div className="overflow-hidden rounded-2xl border border-[var(--line)]" role="radiogroup" aria-labelledby="area-heading">
-              {areaOptions.map((option, index) => {
-                const active = areaChoice === option.id;
-                return (
-                  <div key={option.id} className={index > 0 ? "border-t border-[var(--line)]" : ""}>
-                    <button
-                      type="button"
-                      role="radio"
-                      aria-checked={active}
-                      onClick={() => chooseArea(option.id)}
-                      className={`flex w-full cursor-pointer items-center gap-3 px-4 py-4 text-left transition ${
-                        active ? "bg-[var(--peach-bg)]" : "bg-white hover:bg-[var(--fill)]"
-                      }`}
-                    >
-                      <span className="min-w-0 flex-1">
-                        <span className="block text-[16px] font-bold text-[var(--foreground)]">
-                          {option.label}
-                        </span>
-                        {option.sub && (
-                          <span className="mt-0.5 block text-[13px] text-[var(--muted)]">{option.sub}</span>
-                        )}
-                      </span>
-                      <span
-                        aria-hidden="true"
-                        className={`flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full border-2 ${
-                          active ? "border-[var(--accent)]" : "border-[#c9cfd6]"
-                        }`}
-                      >
-                        {active && <span className="h-2.5 w-2.5 rounded-full bg-[var(--accent)]" />}
-                      </span>
-                    </button>
-                    {option.id === "custom" && active && (
-                      <div className="bg-[var(--peach-bg)] px-4 pb-4">
-                        <div className="flex items-center gap-2 border-b-2 border-[var(--accent)] pb-1.5">
-                          <input
-                            type="number"
-                            min={0}
-                            step="any"
-                            inputMode="decimal"
-                            autoFocus
-                            aria-label={`피해 면적 (${customUnit === "pyeong" ? "평" : "제곱미터"})`}
-                            value={customValue}
-                            onChange={(e) => applyCustom(e.target.value, customUnit)}
-                            placeholder="0"
-                            className="min-w-0 flex-1 bg-transparent text-[26px] font-bold text-[var(--foreground)] outline-none placeholder:text-[#c9cfd6]"
-                          />
-                          <div
-                            className="inline-flex shrink-0 self-center rounded-xl bg-white p-1 shadow-[0_0_0_1px_var(--line)]"
-                            role="radiogroup"
-                            aria-label="면적 단위"
-                          >
-                            {(["pyeong", "m2"] as const).map((unit) => (
-                              <button
-                                key={unit}
-                                type="button"
-                                role="radio"
-                                aria-checked={customUnit === unit}
-                                onClick={() => switchUnit(unit)}
-                                className={`cursor-pointer rounded-lg px-3 py-1 text-[15px] font-bold transition ${
-                                  customUnit === unit
-                                    ? "bg-[var(--foreground)] text-white"
-                                    : "text-[var(--muted)]"
-                                }`}
-                              >
-                                {unit === "pyeong" ? "평" : "㎡"}
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                        <p
-                          className={`mt-2 text-[13.5px] font-semibold ${
-                            customOverTotal ? "text-[#c2410c]" : "text-[var(--foreground-2)]"
-                          }`}
-                          aria-live="polite"
-                        >
-                          {customM2 > 0
-                            ? customUnit === "pyeong"
-                              ? `약 ${customM2.toLocaleString("ko-KR")}㎡`
-                              : `약 ${toPyeong(customM2)!.toLocaleString("ko-KR")}평`
-                            : "1평은 약 3.3㎡예요"}
-                          {customOverTotal &&
-                            ` · 전체 면적(${formatArea(cultivationM2!)})보다 커요`}
-                        </p>
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-            <p className="text-[13px] leading-relaxed text-[var(--subtle)]">
-              {hasCultivation
-                ? `전체 ${formatArea(cultivationM2!)} (${toPyeong(cultivationM2)!.toLocaleString("ko-KR")}평) 기준이에요. `
-                : ""}
-              신고자 추정으로 따로 남고, 정확한 면적은 현장조사에서 확인해요.
-            </p>
-          </section>
-
-          {/* 한 줄 설명 (음성 입력 + 증상 자동 선택 연동) */}
-          <VoiceDescriptionField
-            label="더 알려 주실 내용"
-            hint="마이크를 누르고 말해도 돼요"
-            rows={3}
-            value={description}
-            onValueChange={setDescription}
-            includeName={false}
-            placeholder={guide.voicePlaceholder}
-            allowedSymptoms={guide.symptoms}
-            onAutoSymptoms={(matched) =>
-              setSelectedSymptoms((prev) => Array.from(new Set([...prev, ...matched])))
-            }
+          <DamageDetailsFields
+            value={details}
+            onChange={setDetails}
+            symptomOptions={guide.symptoms}
+            voicePlaceholder={guide.voicePlaceholder}
+            cultivationM2={cultivationM2}
           />
 
           <div className="mobile-app-cta">
@@ -820,11 +563,7 @@ export function ReportForm({
               onClick={() => setStep("photos")}
               className="design-button primary"
             >
-              {selectedSymptoms.length > 0 ||
-              (otherOpen && otherSymptom.trim()) ||
-              estimatedAreaM2.trim() ||
-              description.trim()
-                ? "다음"
+              {hasDamageDetails(details) ? "다음"
                 : "건너뛰고 사진 올리기"}
             </button>
           </div>
@@ -930,8 +669,10 @@ export function ReportForm({
 
         {state?.error && <Notice tone="red">{state.error}</Notice>}
         <div className="mobile-app-cta">
+          {/* key를 나눠야 한다. 같은 button 요소를 재사용하면 "다음" 클릭 중에 type이 submit으로 바뀌어 폼이 제출된다 */}
           {photoIndex < subjects.length - 1 ? (
             <button
+              key="photo-next"
               type="button"
               disabled={pending}
               onClick={() => {
@@ -946,6 +687,7 @@ export function ReportForm({
             </button>
           ) : (
             <button
+              key="photo-submit"
               type="submit"
               className="design-button primary w-full"
               disabled={pending || photoCount === 0}

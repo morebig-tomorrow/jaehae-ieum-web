@@ -8,6 +8,7 @@ import { Notice, Skeleton } from "@/app/ui/parts";
 import { DesignHeader } from "@/app/ui/design-shell";
 import { ReportForm, type WizardStep } from "@/app/ui/report-form";
 import { TextReportForm } from "@/app/ui/text-report-form";
+import { DisasterChoice } from "./disaster-choice";
 
 function parseStep(value?: string): WizardStep {
   if (value === "farmland" || value === "details" || value === "photos") return value;
@@ -39,7 +40,19 @@ async function NewReport({
   if (!disasters.length) return <Notice>선택할 재해 사건이 없습니다.</Notice>;
 
   const requested = disasterId ? disasters.find((d) => String(d.id) === disasterId) : undefined;
-  const firstOpen = disasters.find((d) => getReportingPeriodStatus(d, clock.today).isOpen);
+  const openDisasters = disasters.filter((d) => getReportingPeriodStatus(d, clock.today).isOpen);
+  const firstOpen = openDisasters[0];
+
+  // 신고 기간이 열린 재해가 둘 이상이면 신고서 앞에서 하나를 고르게 한다.
+  if (!requested && openDisasters.length > 1 && mode !== "text") {
+    return (
+      <DisasterChoice
+        disasters={openDisasters}
+        todayYmd={clock.today}
+        carry={{ step, parcelId, mode }}
+      />
+    );
+  }
   const initialDisaster = requested ?? firstOpen ?? disasters[0];
 
   await io();
@@ -59,6 +72,7 @@ async function NewReport({
       farmland={{ source: "demo", parcels: profile.parcels }}
       profile={profile}
       defaultDisasterId={initialDisaster.id}
+      backHref={openDisasters.length > 1 ? "/reports/new" : "/farmer"}
       initialStep={parseStep(step)}
       initialParcelId={parcelId}
       initialFarmlandMode={mode === "manual" ? "manual" : undefined}
