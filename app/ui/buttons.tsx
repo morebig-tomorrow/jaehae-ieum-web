@@ -16,17 +16,20 @@ export function SubmitButton({
   label,
   pendingLabel,
   variant = "primary",
+  disabled = false,
 }: {
   label: string;
   pendingLabel: string;
   variant?: keyof typeof VARIANT;
+  disabled?: boolean;
 }) {
   const { pending } = useFormStatus();
+  const isDisabled = pending || disabled;
   return (
     <button
       type="submit"
-      disabled={pending}
-      aria-disabled={pending}
+      disabled={isDisabled}
+      aria-disabled={isDisabled}
       className={`design-button ${VARIANT[variant]}`}
     >
       {pending ? pendingLabel : label}

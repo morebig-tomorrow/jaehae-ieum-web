@@ -7,6 +7,8 @@ import { ApiError, api } from "./lib/api";
 import { DEMO_FARMER_ID } from "./lib/demo";
 import { DAMAGE_ITEM_NUMBERS } from "./lib/damage-items";
 import { PARCEL_NAME_MAX, parseFarmerProfileCookie } from "./lib/farmer-profile";
+import { parseOfficialSupplement } from "./lib/disaster-report-form-data";
+import { saveSubmittedFormSupplement } from "./lib/disaster-report-form-session";
 import {
   clearFarmerProfileCookie,
   getFarmerProfile,
@@ -364,8 +366,12 @@ export async function saveSupplementReason(
 }
 
 export async function submitReport(reportId: number, _prev: FormState, formData: FormData): Promise<FormState> {
+  const officialForm = parseOfficialSupplement(text(formData, "officialFormJson"));
   try {
     await api.submitReport(reportId, text(formData, "supplementUnavailableReason"));
+    if (officialForm) {
+      await saveSubmittedFormSupplement(reportId, officialForm);
+    }
   } catch (error) {
     return failure(error, formData);
   }
@@ -430,7 +436,7 @@ export async function updateReport(reportId: number, _prev: FormState, formData:
       initialDamageAreaM2: area(formData, "initialDamageAreaM2"),
       damageItems: damageItems(formData),
       observedAt: toKstIso(text(formData, "observedAt") ?? ""),
-      description: text(formData, "description"),
+      description: formData.has("description") ? text(formData, "description") ?? "" : undefined,
       symptoms: symptoms(formData),
     });
   } catch (error) {

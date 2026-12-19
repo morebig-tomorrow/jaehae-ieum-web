@@ -45,6 +45,7 @@ export function DraftEditForm({
   action,
   report,
   initial,
+  aiDraft,
   disasterType,
   section,
   focusItem,
@@ -52,6 +53,7 @@ export function DraftEditForm({
   action: (prev: FormState, formData: FormData) => Promise<FormState>;
   report: Report;
   initial: Observation;
+  aiDraft: string;
   disasterType?: string;
   /** 고칠 묶음. 없으면 모든 칸을 보여 준다. 보이지 않는 칸도 지금 값 그대로 함께 저장된다. */
   section?: DraftEditSection;
@@ -61,6 +63,7 @@ export function DraftEditForm({
   const [state, formAction] = useActionState(action, undefined);
   const v = state?.values;
   const guide = getDisasterFormConfig(disasterType);
+  const prefilledFromAi = show("damage") && initial.description == null && Boolean(aiDraft);
 
   const [details, setDetails] = useState(() =>
     damageDetailsFrom({
@@ -69,7 +72,7 @@ export function DraftEditForm({
         : initial.symptoms,
       options: guide.symptoms,
       areaM2: v ? (v.initialDamageAreaM2 ? Number(v.initialDamageAreaM2) : null) : report.initialDamageAreaM2,
-      description: v ? v.description : initial.description,
+      description: v ? v.description : prefilledFromAi ? aiDraft : initial.description,
       cultivationM2: report.cultivationAreaM2,
     }),
   );
@@ -81,7 +84,7 @@ export function DraftEditForm({
   return (
     <form action={formAction} className="space-y-5">
       <FormAiProgress preset="draft-update" />
-      <DamageDetailsHiddenInputs value={details} />
+      <DamageDetailsHiddenInputs value={details} includeEmptyDescription={show("damage")} />
 
       <div hidden={!show("basic")} className="draft-edit-fields space-y-5">
         <fieldset className="space-y-3">
@@ -122,6 +125,8 @@ export function DraftEditForm({
             symptomOptions={guide.symptoms}
             voicePlaceholder={guide.voicePlaceholder}
             cultivationM2={report.cultivationAreaM2}
+            descriptionLabel="신고에 들어갈 피해 설명"
+            descriptionHint={prefilledFromAi ? "AI가 사진을 보고 작성했어요. 틀리거나 빠진 내용은 고쳐 주세요." : "신고서에 들어갈 피해 설명을 적어 주세요."}
           />
         </div>
       )}

@@ -4,6 +4,7 @@ import { Suspense } from "react";
 
 import { ApiError, api } from "@/app/lib/api";
 import { formatArea, formatDamageQuantity, formatDateTime, formatShortDate } from "@/app/lib/format";
+import { reportDamageDraft } from "@/app/lib/report-damage-draft";
 import { STATUS_LABEL } from "@/app/lib/labels";
 import { EvidenceGrid, photoLabels } from "@/app/ui/evidence-grid";
 import { Findings } from "@/app/ui/findings";
@@ -48,6 +49,7 @@ async function SubmittedReport({ params, searchParams }: PageProps<"/official/re
   const { evidences, description, symptoms } = initialObservation;
   const findings = photoDamageFindings(latestReview, evidences);
   const estimate = PHOTO_DAMAGE_STYLE[photoDamageStatus(findings)];
+  const submittedDescription = description?.trim() ?? reportDamageDraft(findings);
 
   return (
     <article className="space-y-5">
@@ -114,7 +116,12 @@ async function SubmittedReport({ params, searchParams }: PageProps<"/official/re
               <dd>총 {formatArea(item.totalAreaM2)} · 신고 피해물량 {formatDamageQuantity(item.reportedQuantity)}</dd>
             </div>
           ))}
-          {description && <div><dt>신고자 설명</dt><dd>{description}</dd></div>}
+          {submittedDescription && (
+            <div>
+              <dt>{description?.trim() ? "신고자 설명" : "피해 설명 (AI 사진 관찰)"}</dt>
+              <dd className="whitespace-pre-wrap break-words">{submittedDescription}</dd>
+            </div>
+          )}
           {symptoms.length > 0 && <div><dt>신고자가 기록한 증상</dt><dd>{symptoms.join(" · ")}</dd></div>}
         </dl>
       </div>

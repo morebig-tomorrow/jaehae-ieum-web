@@ -84,11 +84,11 @@ export function hasDamageDetails(value: DamageDetailsValue) {
 }
 
 /** 화면에 보이지 않아도 폼에 실려 가도록 숨은 입력으로 내보낸다. */
-export function DamageDetailsHiddenInputs({ value }: { value: DamageDetailsValue }) {
+export function DamageDetailsHiddenInputs({ value, includeEmptyDescription = false }: { value: DamageDetailsValue; includeEmptyDescription?: boolean }) {
   return (
     <>
       {value.areaM2.trim() !== "" && <input type="hidden" name="initialDamageAreaM2" value={value.areaM2.trim()} />}
-      {value.description.trim() !== "" && <input type="hidden" name="description" value={value.description.trim()} />}
+      {(includeEmptyDescription || value.description.trim() !== "") && <input type="hidden" name="description" value={value.description.trim()} />}
       {value.symptoms.map((symptom) => (
         <input key={symptom} type="hidden" name="symptoms" value={symptom} />
       ))}
@@ -110,12 +110,16 @@ export function DamageDetailsFields({
   onChange,
   symptomOptions,
   voicePlaceholder,
+  descriptionLabel = "더 알려 주실 내용",
+  descriptionHint = "선택 입력이에요. 사진을 올리면 AI가 이 설명도 함께 참고해요. 마이크로 말해도 돼요.",
   cultivationM2,
 }: {
   value: DamageDetailsValue;
   onChange: Dispatch<SetStateAction<DamageDetailsValue>>;
   symptomOptions: readonly string[];
   voicePlaceholder: string;
+  descriptionLabel?: string;
+  descriptionHint?: string;
   cultivationM2: number | null | undefined;
 }) {
   const set = (patch: Partial<DamageDetailsValue>) => onChange((prev) => ({ ...prev, ...patch }));
@@ -303,8 +307,8 @@ export function DamageDetailsFields({
       </section>
 
       <VoiceDescriptionField
-        label="더 알려 주실 내용"
-        hint="선택 입력이에요. 사진을 올리면 AI가 이 설명도 함께 참고해요. 마이크로 말해도 돼요."
+        label={descriptionLabel}
+        hint={descriptionHint}
         rows={3}
         value={value.description}
         onValueChange={(description) => set({ description })}

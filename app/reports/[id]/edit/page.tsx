@@ -4,6 +4,8 @@ import { updateReport } from "@/app/actions";
 import { api } from "@/app/lib/api";
 import { nextDamageItemNumber } from "@/app/lib/damage-items";
 import { getDemoReport } from "@/app/lib/report-page";
+import { photoDamageFindings } from "@/app/lib/photo-damage";
+import { reportDamageDraft } from "@/app/lib/report-damage-draft";
 import { DesignHeader, FarmerPcFooter } from "@/app/ui/design-shell";
 import { DraftEditForm, type DraftEditSection } from "@/app/ui/draft-edit-form";
 import { Skeleton } from "@/app/ui/parts";
@@ -29,7 +31,7 @@ const SECTION_COPY: Record<DraftEditSection, { title: string; heading: string; s
 async function EditReport({ params, searchParams }: PageProps<"/reports/[id]/edit">) {
   const { id } = await params;
   const query = await searchParams;
-  const { report, initialObservation } = await getDemoReport(id);
+  const { report, initialObservation, latestReview } = await getDemoReport(id);
   if (report.status !== "DRAFT") redirect(`/reports/${report.id}`);
   const disasters = await api.disasters().catch(() => []);
   const disaster = disasters.find((d) => d.id === report.disasterEventId);
@@ -82,6 +84,7 @@ async function EditReport({ params, searchParams }: PageProps<"/reports/[id]/edi
               action={updateReport.bind(null, report.id)}
               report={report}
               initial={initialObservation}
+              aiDraft={reportDamageDraft(photoDamageFindings(latestReview, initialObservation.evidences))}
               disasterType={disaster?.disasterType}
               section={effectiveSection}
               focusItem={effectiveSection === "item" ? focusItem : undefined}

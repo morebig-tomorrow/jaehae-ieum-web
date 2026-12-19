@@ -13,12 +13,15 @@ import {
 import { api } from "@/app/lib/api";
 import { MAX_DAMAGE_ITEMS } from "@/app/lib/damage-items";
 import { DEMO_FARMER_ID, DEMO_FARMER_LABEL } from "@/app/lib/demo";
+import { getSubmittedFormSupplement } from "@/app/lib/disaster-report-form-session";
+import { getFarmerProfile } from "@/app/lib/farmer-session";
 import { getFarmlandDirectory } from "@/app/lib/farmland";
 import { formatArea, formatDamageQuantity, formatDateTime, formatShortDate } from "@/app/lib/format";
 import { disasterLabel, FIELD_LABEL, STATUS_LABEL, SUBJECT_LABEL } from "@/app/lib/labels";
 import { photoDamageFindings } from "@/app/lib/photo-damage";
 import { retakeMessage } from "@/app/lib/photo-check";
 import { getDemoReport } from "@/app/lib/report-page";
+import { reportDamageDraft } from "@/app/lib/report-damage-draft";
 import type { DamageItem, Evidence, Observation, ReviewResult } from "@/app/lib/types";
 import { ActionButton } from "@/app/ui/buttons";
 import { DesignHeader, FarmerPcFooter } from "@/app/ui/design-shell";
@@ -30,24 +33,33 @@ import { FarmerFindingList } from "@/app/ui/findings";
 import { FigmaIcon } from "@/app/ui/figma-icon";
 import { Badge, Notice, Skeleton } from "@/app/ui/parts";
 import { ReasonForm } from "@/app/ui/reason-form";
+import {
+  OfficialDisasterReportForm,
+  SubmittedOfficialFormSummary,
+} from "@/app/ui/official-disaster-report-form";
 import { ReportManageActions } from "@/app/ui/report-manage-actions";
 import { RetakePhotoForm } from "@/app/ui/retake-photo-form";
 import { ReportSteps } from "@/app/ui/report-steps";
-import { SubmitForm } from "@/app/ui/submit-form";
 
 async function ReportContent({ params, searchParams }: PageProps<"/reports/[id]">) {
   const { id } = await params;
-  const { report, initialObservation, latestReview, missingFields } = await getDemoReport(id);
+  const [{ report, initialObservation, latestReview, missingFields }, profile] = await Promise.all([
+    getDemoReport(id),
+    getFarmerProfile(),
+  ]);
   const { step, itemNo } = await searchParams;
   const draft = report.status === "DRAFT";
   const disaster = (await api.disasters()).find(({ id: did }) => did === report.disasterEventId);
 
   if (!draft) {
+    const submittedForm = await getSubmittedFormSupplement(report.id);
     const farmTitle =
       report.region && report.cropType
         ? `${report.region} ${report.cropType.includes("감귤") ? "감귤밭" : report.cropType}`
         : [report.region, report.cropType].filter(Boolean).join(" ") || "신고 상세";
 
+    const submittedDescription = initialObservation.description?.trim()
+      ?? reportDamageDraft(photoDamageFindings(latestReview, initialObservation.evidences));
     const timeline = await api.timeline(report.id).catch(() => null);
     const observations = timeline?.entries.map(({ observation }) => observation) ?? [initialObservation];
     const latestArea = observations.findLast(({ estimatedDamageAreaM2 }) => estimatedDamageAreaM2 != null)
@@ -85,6 +97,16 @@ async function ReportContent({ params, searchParams }: PageProps<"/reports/[id]"
                     <dd className="font-semibold">{formatArea(latestArea)}</dd>
                   </div>
                 </dl>
+                {submittedDescription && (
+                  <section className="space-y-1.5 border-t border-[var(--line)] pt-4">
+                    <h2 className="section-heading">제출한 피해 설명</h2>
+                    <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">{submittedDescription}</p>
+                    {!initialObservation.description?.trim() && <p className="support-text">AI 사진 관찰을 바탕으로 작성한 설명이에요.</p>}
+                  </section>
+                )}
+                {submittedForm && (
+                  <SubmittedOfficialFormSummary supplement={submittedForm} profile={profile} />
+                )}
               </section>
               <section className="min-w-0 space-y-4" aria-label="제출한 피해 기록">
                 <ReportTimeline reportId={report.id} observations={observations} />
@@ -258,6 +280,8 @@ async function ReportContent({ params, searchParams }: PageProps<"/reports/[id]"
     const farmland = needsFarmland ? await getFarmlandDirectory(DEMO_FARMER_ID).catch(() => null) : null;
     const findings = photoDamageFindings(latestReview, evidences);
     const description = initialObservation.description?.trim();
+    const aiDraft = reportDamageDraft(findings);
+    const reportDescription = description ?? aiDraft;
     const comparison = description && !unreviewed ? review?.consistency?.explanation?.trim() : undefined;
     const observedCount = findings.filter(({ certainty }) => certainty === "OBSERVED").length;
     const suspectedCount = findings.length - observedCount;
@@ -292,7 +316,7 @@ async function ReportContent({ params, searchParams }: PageProps<"/reports/[id]"
             <ConfirmRow label="피해 발생">
               {disaster ? `${formatShortDate(disaster.occurredAt)} · ${disasterLabel(disaster.disasterType)}` : "미확인"}
             </ConfirmRow>
-            <ConfirmRow label="신고인">{DEMO_FARMER_LABEL}</ConfirmRow>
+            <ConfirmRow label="신고인">{profile?.name || DEMO_FARMER_LABEL}</ConfirmRow>
             <ConfirmRow label="제출 일시" full>제출하면 기록돼요</ConfirmRow>
           </dl>
         </ConfirmSection>
@@ -318,12 +342,25 @@ async function ReportContent({ params, searchParams }: PageProps<"/reports/[id]"
               {items.length} / {MAX_DAMAGE_ITEMS}건{items.length >= MAX_DAMAGE_ITEMS && " · 등록 한도에 도달했어요"}
             </p>
           </div>
-          {description && (
-            <div className="mt-3 rounded-xl bg-[var(--fill)] p-3.5">
-              <h3 className="text-sm font-bold">신고인이 적은 설명</h3>
-              <p className="mt-1 whitespace-pre-wrap break-words text-sm leading-relaxed text-[var(--foreground-2)]">{description}</p>
+          <div className="space-y-3 rounded-xl bg-[var(--fill)] p-3.5">
+            <div className="space-y-1.5">
+              <h3 className="text-sm font-bold">신고에 들어갈 피해 설명</h3>
+              {reportDescription ? (
+                <>
+                  <p className="text-xs font-semibold text-[var(--muted)]">{description ? "신고인이 저장한 설명" : "AI가 사진을 보고 작성한 초안"}</p>
+                  <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-[var(--foreground-2)]">{reportDescription}</p>
+                </>
+              ) : (
+                <p className="support-text">확인된 피해 설명이 없어요. 아는 내용이 있으면 수정 화면에서 적을 수 있어요.</p>
+              )}
             </div>
-          )}
+            {description != null && aiDraft && description !== aiDraft && (
+              <details>
+                <summary className="min-h-11 cursor-pointer py-2.5 text-sm font-semibold">AI가 사진을 보고 작성한 초안</summary>
+                <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-[var(--foreground-2)]">{aiDraft}</p>
+              </details>
+            )}
+          </div>
 
           {evidences.length > 0 && (
             <section className="space-y-3 border-t border-[var(--line)] pt-3" aria-labelledby="ai-review-summary">
@@ -446,23 +483,26 @@ async function ReportContent({ params, searchParams }: PageProps<"/reports/[id]"
           </Notice>
         )}
 
-        <div className="screen-actions">
-          {missingFields.length === 0 ? (
-            <SubmitForm
-              action={submitReport.bind(null, report.id)}
-              requireReason={evidences.length === 0}
-              savedReason={report.supplementUnavailableReason}
-              askOptionalReason={false}
-            />
-          ) : (
+        {missingFields.length === 0 ? (
+          <OfficialDisasterReportForm
+            action={submitReport.bind(null, report.id)}
+            report={report}
+            profile={profile}
+            disasterLabelText={disaster ? disasterLabel(disaster.disasterType) : undefined}
+            aiDescriptionDraft={reportDescription}
+            requireReason={evidences.length === 0}
+            savedReason={report.supplementUnavailableReason}
+          />
+        ) : (
+          <div className="screen-actions">
             <Link href={`${base}/edit`} className="design-button primary full">
               빠진 항목 입력하기
             </Link>
-          )}
-          <p className="text-center text-[12px] text-[var(--subtle)]">
-            AI 확인은 참고용이에요. 피해 확인은 담당자가 해요.
-          </p>
-        </div>
+            <p className="text-center text-[12px] text-[var(--subtle)]">
+              AI 확인은 참고용이에요. 피해 확인은 담당자가 해요.
+            </p>
+          </div>
+        )}
       </DraftFrame>
     );
   }
