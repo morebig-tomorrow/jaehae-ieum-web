@@ -19,14 +19,13 @@ async function Reports() {
       disasterName: disasterById.get(report.disasterEventId),
     })),
   );
-  const defaultDisasterName = reports[0] ? disasterById.get(reports[0].disasterEventId) : undefined;
   const region = profile?.parcels[0]?.region || reports.find(({ status }) => status !== "DRAFT")?.region;
   return (
     <>
       <FarmerAppHeader region={region} />
       <div className="farmer-home-surface">
         <main className="farmer-width farmer-responsive-width farmer-main farmer-responsive-main">
-          <ReportsWorkspace items={items} defaultDisasterName={defaultDisasterName} />
+          <ReportsWorkspace items={items} />
         </main>
       </div>
     </>

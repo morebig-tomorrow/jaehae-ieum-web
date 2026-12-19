@@ -1,6 +1,6 @@
 import { formatArea, formatShortDate } from "../lib/format";
 import { FigmaIcon } from "../ui/figma-icon";
-import { allPhotos, ANGLES, percent, symptomItems, toNumber, type Case, type Photo, type Summary, type Survey } from "./model";
+import { allPhotos, ANGLES, percent, symptomItems, type Case, type Photo, type Summary, type Survey } from "./model";
 import { Alert, Button, Facts, Pill, Screen } from "./parts";
 
 const rateText = (rate: number | null) => (rate == null ? "미확인" : `${rate}%`);
@@ -15,7 +15,7 @@ export function RateScreen({ visit, survey, summary, onChange, onNext }: {
   onChange: (patch: Partial<Survey>) => void;
   onNext: () => void;
 }) {
-  const { fallenRate, leafRate, sampleRate, parcels, farmRate, convertedM2, totalAreaM2 } = summary;
+  const { usesFruitSampling, fallenRate, leafRate, sampleRate, parcels, farmRate, convertedM2, totalAreaM2 } = summary;
   const fallen = fallenRate != null && fallenRate > 0.1 ? fallenRate : 0;
   const leaf = leafRate != null && leafRate > 0.2 ? leafRate : 0;
   const applied = (name: string, rate: number | null, limit: number) => (
@@ -29,72 +29,74 @@ export function RateScreen({ visit, survey, summary, onChange, onNext }: {
   );
 
   return (
-    <Screen step={2} actions={<Button disabled={farmRate == null} onClick={onNext}>지원 기준 보기</Button>}>
+    <Screen step={2} actions={<Button disabled={farmRate == null} onClick={onNext}>{usesFruitSampling ? "지원 기준 보기" : "현장 사진 확인하기"}</Button>}>
       <div>
-        <h1 className="ins-title">피해율 계산 결과</h1>
-        <p className="ins-sub">5개 구역 표본 평균으로 계산했어요.</p>
+        <h1 className="ins-title">{usesFruitSampling ? "피해율 계산 결과" : "필지별 피해율을 입력해 주세요"}</h1>
+        <p className="ins-sub">{usesFruitSampling ? "5개 구역 표본 평균으로 계산했어요." : "현장에서 확인한 피해율을 0~100%로 입력해요."}</p>
       </div>
 
-      <section className="ins-card tint">
-        <div className="ins-card-head">
-          <h3 className="!text-[14px]">필지 1 · {visit.parcels[0].name} 최종 동시 피해율</h3>
-          <Pill tone="plain">소수점 반올림</Pill>
-        </div>
-        <strong className="ins-big text-[var(--krds-blue)]">{rateText(sampleRate)}</strong>
-        <div className="rounded-[9px] bg-white p-3 text-[12px] leading-5">
-          <p>계산식: [낙과율 + (1 − 낙과율) × 낙엽율] × 100</p>
-          <p className="font-bold !text-[var(--krds-text)]">
-            [{decimal(fallen)} + (1 − {decimal(fallen)}) × {decimal(leaf)}] × 100 = {((fallen + (1 - fallen) * leaf) * 100).toFixed(1)}% → {rateText(sampleRate)}
-          </p>
-        </div>
-      </section>
+      {usesFruitSampling && <>
+        <section className="ins-card tint">
+          <div className="ins-card-head">
+            <h3 className="!text-[14px]">필지 1 · {visit.parcels[0].name} 최종 동시 피해율</h3>
+            <Pill tone="plain">소수점 반올림</Pill>
+          </div>
+          <strong className="ins-big text-[var(--krds-blue)]">{rateText(sampleRate)}</strong>
+          <div className="rounded-[9px] bg-white p-3 text-[12px] leading-5">
+            <p>계산식: [낙과율 + (1 − 낙과율) × 낙엽율] × 100</p>
+            <p className="font-bold !text-[var(--krds-text)]">
+              [{decimal(fallen)} + (1 − {decimal(fallen)}) × {decimal(leaf)}] × 100 = {((fallen + (1 - fallen) * leaf) * 100).toFixed(1)}% → {rateText(sampleRate)}
+            </p>
+          </div>
+        </section>
 
-      <section className="ins-card">
-        <h3 className="!text-[15px]">항목별 실측 반영값</h3>
-        {applied("낙과율 (10% 초과 시)", fallenRate, 0.1)}
-        {applied("낙엽·파엽율 (20% 초과 시)", leafRate, 0.2)}
-      </section>
+        <section className="ins-card">
+          <h3 className="!text-[15px]">항목별 실측 반영값</h3>
+          {applied("낙과율 (10% 초과 시)", fallenRate, 0.1)}
+          {applied("낙엽·파엽율 (20% 초과 시)", leafRate, 0.2)}
+        </section>
+      </>}
 
       <section className="ins-card">
         <div className="ins-card-head">
           <h3 className="!text-[15px]">농가 전체 환산면적 (B) 합산</h3>
           <Pill>피해율 {rateText(farmRate)}</Pill>
         </div>
-        {parcels.map((parcel, index) => (
-          <div key={parcel.itemNo} className="rounded-[9px] border border-[#e2e8f0] p-3">
-            <div className="ins-card-head text-[13px]">
-              <span className="font-semibold">필지 {index + 1} · {parcel.name} ({formatArea(parcel.area)})</span>
-              <strong>{formatArea(parcel.convertedM2)}</strong>
-            </div>
-            <p className="ins-caption">{index === 0 ? "표본 실측 " : "직접 산정 "}{rateText(parcel.rate)}</p>
-            {(index > 0 || parcels[index].areaM2 == null || survey.areas[parcel.itemNo] != null) && (
-              <div className="ins-pair mt-2">
-                {index > 0 && (
-                  <label className="ins-field">
-                    피해율 (%)
-                    <input type="number" min={0} max={100} inputMode="decimal" value={survey.rates[parcel.itemNo] ?? ""}
-                      onChange={(event) => onChange({ rates: { ...survey.rates, [parcel.itemNo]: event.target.value } })} />
-                  </label>
-                )}
-                {(parcel.area == null || survey.areas[parcel.itemNo] != null) && (
-                  <label className="ins-field">
-                    경작 면적 (㎡)
-                    <input type="number" min={0} inputMode="decimal" value={survey.areas[parcel.itemNo] ?? ""}
-                      onChange={(event) => onChange({ areas: { ...survey.areas, [parcel.itemNo]: event.target.value } })} />
-                  </label>
-                )}
+        {parcels.map((parcel, index) => {
+          const measured = usesFruitSampling && index === 0;
+          return (
+            <div key={parcel.itemNo} className="rounded-[9px] border border-[#e2e8f0] p-3">
+              <div className="ins-card-head text-[13px]">
+                <span className="font-semibold">필지 {index + 1} · {parcel.name} ({formatArea(parcel.area)})</span>
+                <strong>{formatArea(parcel.convertedM2)}</strong>
               </div>
-            )}
-            {index > 0 && toNumber(survey.rates[parcel.itemNo], 100) == null && (
-              <p className="!text-[#8a5a00]">표본조사를 하지 않는 필지예요. 확인한 피해율을 직접 입력해 주세요.</p>
-            )}
-          </div>
-        ))}
+              <p className="ins-caption">{measured ? "표본 실측 " : "직접 산정 "}{rateText(parcel.rate)}</p>
+              {(!measured || parcel.areaM2 == null) && (
+                <div className="ins-pair mt-2">
+                  {!measured && (
+                    <label className="ins-field">
+                      피해율 (%)
+                      <input type="number" min={0} max={100} step="any" inputMode="decimal" value={survey.rates[parcel.itemNo] ?? ""}
+                        onChange={(event) => onChange({ rates: { ...survey.rates, [parcel.itemNo]: event.target.value } })} />
+                    </label>
+                  )}
+                  {parcel.areaM2 == null && (
+                    <label className="ins-field">
+                      경작 면적 (㎡)
+                      <input type="number" min={0} inputMode="decimal" value={survey.areas[parcel.itemNo] ?? ""}
+                        onChange={(event) => onChange({ areas: { ...survey.areas, [parcel.itemNo]: event.target.value } })} />
+                    </label>
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })}
         <div className="ins-meter" role="img" aria-label={`농가 피해율 ${rateText(farmRate)}`}>
           <span style={{ width: `${farmRate ?? 0}%` }} />
         </div>
         <p className="!font-semibold">
-          {farmRate == null ? "모든 필지의 피해율을 입력하면 합산해요." : `환산 합계 ${formatArea(convertedM2)} ÷ 경작 ${formatArea(totalAreaM2)} = ${farmRate}%`}
+          {farmRate == null ? "필지별 피해율과 경작 면적을 확인해 주세요." : `환산 합계 ${formatArea(convertedM2)} ÷ 경작 ${formatArea(totalAreaM2)} = ${farmRate}%`}
         </p>
       </section>
     </Screen>
@@ -186,15 +188,16 @@ function Thumb({ photo, name, onRemove }: { photo: Photo; name: string; onRemove
 }
 
 /** 10·12 · 현장 사진 확인 (91:469, 91:566) */
-export function PhotosScreen({ survey, error, onCapture, onRemove, onNext, onSave }: {
+export function PhotosScreen({ survey, usesFruitSampling, error, onCapture, onRemove, onNext, onSave }: {
   survey: Survey;
+  usesFruitSampling: boolean;
   error: string;
   onCapture: (camera: boolean) => void;
   onRemove: (photo: Photo) => void;
   onNext: () => void;
   onSave: () => void;
 }) {
-  const { sample, extra } = allPhotos(survey);
+  const { sample, extra } = allPhotos(survey, usesFruitSampling);
   const leaves = survey.zones.filter(({ photos }) => photos.leaf).length;
   const fruit = sample.length - leaves;
   const preview = survey.zones.flatMap((zone) => ANGLES.flatMap(({ key }) => {
@@ -204,19 +207,19 @@ export function PhotosScreen({ survey, error, onCapture, onRemove, onNext, onSav
 
   return (
     <Screen step={2} actions={extra.length ? <Button onClick={onNext}>조사 결과 확인</Button> : <>
-      <Button onClick={onNext} disabled={!sample.length}>추가 없이 다음으로</Button>
+      {usesFruitSampling && <Button onClick={onNext} disabled={!sample.length}>추가 없이 다음으로</Button>}
       <Button tone="ghost" onClick={onSave}>임시저장 보기</Button>
     </>}>
       <div>
-        <h1 className="ins-title">{extra.length ? `추가 사진 ${extra.length}장이 더해졌어요` : "추가로 올릴 사진이 있나요?"}</h1>
+        <h1 className="ins-title">{!usesFruitSampling ? "현장 사진을 올려 주세요" : extra.length ? `추가 사진 ${extra.length}장이 더해졌어요` : "추가로 올릴 사진이 있나요?"}</h1>
         <p className="ins-sub">
           {extra.length
-            ? `실측 사진과 함께 총 ${sample.length + extra.length}장이 조사 결과에 저장돼요.`
+            ? `현장 사진 ${sample.length + extra.length}장이 조사 결과에 저장돼요.`
             : sample.length ? "표본 실측에서 찍은 사진이 이미 자동으로 연결됐어요." : "현장 근거 사진을 한 장 이상 올려주세요."}
         </p>
       </div>
 
-      <section className="ins-card ok">
+      {usesFruitSampling && <section className="ins-card ok">
         <div className="ins-card-head">
           <h3 className="!text-[14px]">표본 실측 사진 자동 연동됨</h3>
           <Pill tone="ok" done>{sample.length}장 연결</Pill>
@@ -228,19 +231,19 @@ export function PhotosScreen({ survey, error, onCapture, onRemove, onNext, onSav
           </div>
         )}
         {!extra.length && sample.length > preview.length && <p className="text-right">외 +{sample.length - preview.length}장</p>}
-      </section>
+      </section>}
 
       <section className="ins-card">
         <div className="ins-card-head">
-          <h3 className="!text-[15px]">추가 현장 사진</h3>
-          <Pill tone="plain">선택</Pill>
+          <h3 className="!text-[15px]">{sample.length ? "추가 현장 사진" : "현장 근거 사진"}</h3>
+          <Pill tone="plain">{sample.length ? "선택" : "필수"}</Pill>
         </div>
         {extra.length ? (
           <div className="ins-photos">
             {extra.map((photo, index) => <Thumb key={photo.revision} photo={photo} name={`추가 ${index + 1}`} onRemove={() => onRemove(photo)} />)}
           </div>
         ) : (
-          <p>밭 전체 전경, 우박 과실 상처 근접, 하우스 비닐 파손 등 추가로 남길 근거 사진이 있으면 올려주세요.</p>
+          <p>농지 전경이나 피해 부위가 보이는 사진을 올려 주세요.</p>
         )}
         <div className="ins-pair">
           <Button tone="soft" small onClick={() => onCapture(true)}>
@@ -252,7 +255,7 @@ export function PhotosScreen({ survey, error, onCapture, onRemove, onNext, onSav
         </div>
       </section>
 
-      {extra.length > 0 && (
+      {sample.length > 0 && extra.length > 0 && (
         <p className="ins-card fill">
           실측 {sample.length}장과 추가 {extra.length}장(총 {sample.length + extra.length}장)이 조사대장 근거로 함께 저장돼요. 신고자가 올린 사진은 별도로 보관돼요.
         </p>
@@ -270,15 +273,15 @@ export function ReviewScreen({ visit, survey, summary, onLedger, onSample }: {
   onLedger: () => void;
   onSample: () => void;
 }) {
-  const { sample, extra } = allPhotos(survey);
-  const symptoms = symptomItems(visit.parcels);
-  const short = ["과실 타박 · 낙과", "잎 파엽 · 낙엽", "가지 손상 · 꺾임", "시설(비닐) 파손"];
-  const detail = [summary.fallenRate, summary.leafRate, null, null];
+  const { usesFruitSampling } = summary;
+  const { sample, extra } = allPhotos(survey, usesFruitSampling);
+  const symptoms = symptomItems(visit.parcels, usesFruitSampling);
+  const detail = { fruit: summary.fallenRate, leaf: summary.leafRate, branch: null, facility: null, damage: null };
 
   return (
     <Screen step={3} actions={<>
       <Button onClick={onLedger}>조사대장 작성</Button>
-      <Button tone="ghost" onClick={onSample}>측정값 다시 보기</Button>
+      <Button tone="ghost" onClick={onSample}>{usesFruitSampling ? "측정값 다시 보기" : "피해율 수정하기"}</Button>
     </>}>
       <div>
         <h1 className="ins-title">조사 결과 확인</h1>
@@ -293,12 +296,12 @@ export function ReviewScreen({ visit, survey, summary, onLedger, onSample }: {
 
       <div className="ins-card">
         <Facts rows={[
-          ...symptoms.map(({ id }, index): [string, string] => {
+          ...symptoms.map(({ id, label }): [string, string] => {
             const mark = survey.symptoms[id] ?? "미확인";
-            const rate = detail[index];
-            return [short[index], rate == null ? mark : `${mark} (${percent(rate)})`];
+            const rate = detail[id];
+            return [label, rate == null ? mark : `${mark} (${percent(rate)})`];
           }),
-          ["현장 근거 사진", `총 ${sample.length + extra.length}장 (실측 ${sample.length} · 추가 ${extra.length})`],
+          ["현장 근거 사진", `총 ${sample.length + extra.length}장`],
         ]} />
       </div>
 

@@ -96,7 +96,7 @@ export function VisitScreen({ visit, today, estimatedMinutes, onEvidence, onStar
             {formatShortDate(today)} · 예상 {estimatedMinutes == null ? "미확인" : `${estimatedMinutes}분`}
           </strong>
         </div>
-        <p>농지와 작물이 일치하는지 확인한 뒤 과실 상처, 변색, 낙과를 살펴봐 주세요.</p>
+        <p>농지와 작물이 일치하는지 확인한 뒤 신고한 피해 증상을 살펴봐 주세요.</p>
       </div>
 
       <h2 className="text-[15px] font-bold">방문 전 확인할 기록</h2>

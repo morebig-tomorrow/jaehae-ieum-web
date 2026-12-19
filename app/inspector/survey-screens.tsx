@@ -9,12 +9,13 @@ import { Alert, Button, Pill, Screen } from "./parts";
 const MARKS = ["있음", "없음", "확인 어려움"] as const;
 
 /** 06 · 증상 체크와 지원 적격 확인 (91:357) */
-export function SymptomsScreen({ visit, survey, onChange, onStart, onSave }: {
+export function SymptomsScreen({ visit, survey, onChange, onStart, onSave, usesFruitSampling }: {
   visit: Case;
   survey: Survey;
   onChange: (patch: Partial<Survey>) => void;
   onStart: () => void;
   onSave: () => void;
+  usesFruitSampling: boolean;
 }) {
   const passed = ELIGIBILITY.filter(({ id }) => survey.eligibility[id] === "ok").length;
   // 누를 때마다 미확인 → 정상 → 문제 있음 순으로 바뀐다.
@@ -22,15 +23,15 @@ export function SymptomsScreen({ visit, survey, onChange, onStart, onSave }: {
 
   return (
     <Screen step={2} actions={<>
-      <Button onClick={onStart}>조사 시작하기</Button>
+      <Button onClick={onStart}>{usesFruitSampling ? "조사 시작하기" : "피해율 입력하기"}</Button>
       <Button tone="ghost" onClick={onSave}>임시저장 보기</Button>
     </>}>
       <div>
         <h1 className="ins-title">증상 체크</h1>
-        <p className="ins-sub">피해 항목과 지원 적격 여부를 현장에서 확인해 주세요. 다음 단계에서 구역별 사진 촬영으로 실측해요.</p>
+        <p className="ins-sub">피해 항목과 지원 적격 여부를 현장에서 확인해 주세요. {usesFruitSampling ? "다음 단계에서 구역별 사진 촬영으로 실측해요." : "다음 단계에서 필지별 피해율을 입력해요."}</p>
       </div>
 
-      {symptomItems(visit.parcels).map(({ id, label }, index) => (
+      {symptomItems(visit.parcels, usesFruitSampling).map(({ id, label }, index) => (
         <section key={id} className="ins-card">
           <h3 className="!text-[15px]">{"①②③④"[index]} {label}</h3>
           <div className="ins-options">
