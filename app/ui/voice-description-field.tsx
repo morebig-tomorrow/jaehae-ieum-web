@@ -47,12 +47,26 @@ const SYMPTOM_KEYWORDS: { symptom: string; patterns: RegExp[] }[] = [
   { symptom: "부패 의심", patterns: [/부패/, /썩/, /무르/, /물러/, /곰팡이/] },
   { symptom: "가지 꺾임", patterns: [/가지/, /꺾/, /부러/] },
   { symptom: "잎 손상", patterns: [/잎/, /이파리/, /찢어/] },
+  { symptom: "쓰러짐(도복)", patterns: [/쓰러/, /도복/, /넘어/, /기울/] },
+  { symptom: "비닐·지주 파손", patterns: [/비닐/, /하우스/, /지주/, /방풍망/, /시설/, /찢어/] },
+  { symptom: "침수 흔적", patterns: [/침수/, /잠겼/, /잠겨/, /물에/] },
+  { symptom: "물 고임", patterns: [/고임/, /고여/, /배수/, /넘쳐/] },
+  { symptom: "뿌리 썩음 의심", patterns: [/뿌리/, /썩/, /습해/] },
+  { symptom: "토사 유입", patterns: [/토사/, /흙/, /유실/, /밀려/] },
+  { symptom: "잎 변색·시듦", patterns: [/시들/, /시듦/, /누렇/, /잎/] },
+  { symptom: "잎 마름·갈변", patterns: [/마름/, /말랐/, /갈변/, /타들/] },
+  { symptom: "과실 언 피해", patterns: [/얼어/, /얼었/, /언/, /동해/, /한파/, /냉해/] },
+  { symptom: "개화·착과 불량", patterns: [/개화/, /착과/, /열매가 안/, /꽃/] },
+  { symptom: "고사 의심", patterns: [/고사/, /죽어/, /죽었/, /말라죽/] },
 ];
 
-export function extractSymptomsFromSpeech(transcript: string) {
-  return SYMPTOM_KEYWORDS.filter(({ patterns }) => patterns.some((re) => re.test(transcript))).map(
-    ({ symptom }) => symptom,
-  );
+export function extractSymptomsFromSpeech(transcript: string, allowedSymptoms?: readonly string[]) {
+  const matched = SYMPTOM_KEYWORDS.filter(({ patterns }) =>
+    patterns.some((re) => re.test(transcript)),
+  ).map(({ symptom }) => symptom);
+  if (!allowedSymptoms?.length) return matched;
+  const allowedSet = new Set(allowedSymptoms);
+  return matched.filter((item) => allowedSet.has(item));
 }
 
 const emptySubscribe = () => () => {};
@@ -70,6 +84,7 @@ export function VoiceDescriptionField({
   placeholder = "예: 우박으로 감귤 껍질에 상처가 생기고 일부 떨어졌어요",
   rows = 3,
   defaultValue = "",
+  allowedSymptoms,
   onAutoSymptoms,
 }: {
   label?: string;
@@ -77,6 +92,7 @@ export function VoiceDescriptionField({
   placeholder?: string;
   rows?: number;
   defaultValue?: string;
+  allowedSymptoms?: readonly string[];
   onAutoSymptoms?: (symptoms: string[]) => void;
 }) {
   const supported = useSyncExternalStore(emptySubscribe, hasSpeechRecognition, () => false);
@@ -125,7 +141,7 @@ export function VoiceDescriptionField({
       if (finalChunk) {
         setText((prev) => (prev.trim() ? `${prev.trim()} ${finalChunk}` : finalChunk));
         setInterim("");
-        const matched = extractSymptomsFromSpeech(finalChunk);
+        const matched = extractSymptomsFromSpeech(finalChunk, allowedSymptoms);
         if (matched.length > 0 && onAutoSymptoms) {
           onAutoSymptoms(matched);
           setStatus(`말씀하신 내용에서 "${matched.join(", ")}" 증상을 자동으로 표시했어요. 맞는지 확인해 주세요.`);

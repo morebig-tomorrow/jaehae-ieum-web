@@ -5,7 +5,13 @@ import { SUBJECT_LABEL, SUBJECT_OPTIONS } from "../lib/labels";
 import type { PhotoSubject } from "../lib/types";
 import { FigmaIcon } from "./figma-icon";
 
-export function PhotoSlots({ defaults }: { defaults: PhotoSubject[] }) {
+export function PhotoSlots({
+  defaults,
+  guideText = "과실 가까이, 나무 전체, 밭 전경 순서로 남기면 피해 범위를 확인하기 쉬워요.",
+}: {
+  defaults: PhotoSubject[];
+  guideText?: string;
+}) {
   const inputs = useRef<(HTMLInputElement | null)[]>([]);
   const dialog = useRef<HTMLDialogElement>(null);
   const urls = useRef<Record<number, string>>({});
@@ -117,7 +123,7 @@ export function PhotoSlots({ defaults }: { defaults: PhotoSubject[] }) {
           <FigmaIcon name="2d-notice-warn" size={22} />
           안전한 곳에서 찍어주세요
         </div>
-        <p>과실 가까이, 나무 전체, 밭 전경 순서로 남기면 피해 범위를 확인하기 쉬워요.</p>
+        <p>{guideText}</p>
       </div>
 
       {count < defaults.length && (

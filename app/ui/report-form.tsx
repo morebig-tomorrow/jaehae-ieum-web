@@ -3,7 +3,11 @@
 import { useActionState, useState } from "react";
 
 import { createReport } from "../actions";
-import { disasterLabel, REGION_OPTIONS } from "../lib/labels";
+import {
+  getDisasterFormConfig,
+  getReportingPeriodStatus,
+} from "../lib/disaster-forms";
+import { REGION_OPTIONS } from "../lib/labels";
 import { formatArea, formatShortDate, toPyeong } from "../lib/format";
 import type { Disaster, Farmland, FarmlandDirectory } from "../lib/types";
 import { SubmitButton } from "./buttons";
@@ -19,25 +23,32 @@ import { VoiceDescriptionField } from "./voice-description-field";
 
 /**
  * 최초 피해 신고 작성.
+ * - 진행 중인 재해 유형에 맞춰 서식 제목, 증상 선택지, 촬영 가이드, 음성 입력 예시를 자동 구성한다.
  * - 모바일(<900px): 피그마 88:169(1 피해 정보) → 88:226(2 사진) 단계 분리 위저드
  * - PC(>=900px): 피그마 134:205 2열 카드 동시 표시
- * 두 패널 모두 같은 <form> 안에 유지되어 단계 이동 시 입력값과 첨부 사진이 유지된다.
  */
 export function ReportForm({
   disasters,
   farmland,
   idempotencyKey,
   defaultObservedAt,
+  defaultDisasterId,
+  todayYmd,
 }: {
   disasters: Disaster[];
   farmland: FarmlandDirectory | null;
   idempotencyKey: string;
   defaultObservedAt: string;
+  defaultDisasterId: string;
+  todayYmd: string;
 }) {
   const [state, formAction, pending] = useActionState(createReport, undefined);
   const v = state?.values ?? {};
 
   const [mobileStep, setMobileStep] = useState<1 | 2>(1);
+  const [selectedDisasterId, setSelectedDisasterId] = useState<string>(
+    v.disasterEventId ?? defaultDisasterId,
+  );
   const [land, setLand] = useState({
     location: v.location ?? "",
     region: v.region ?? "",
@@ -52,6 +63,21 @@ export function ReportForm({
     (v.symptoms ?? "").split(",").filter(Boolean),
   );
   const [autoDetectedSymptoms, setAutoDetectedSymptoms] = useState<string[]>([]);
+
+  const activeDisaster =
+    disasters.find((d) => String(d.id) === selectedDisasterId) ?? disasters[0];
+  const disasterForm = getDisasterFormConfig(activeDisaster.disasterType);
+  const period = getReportingPeriodStatus(activeDisaster, todayYmd);
+
+  function selectDisaster(nextId: string) {
+    const nextDisaster = disasters.find((d) => String(d.id) === nextId);
+    setSelectedDisasterId(nextId);
+    if (nextDisaster) {
+      const nextSymptoms = new Set(getDisasterFormConfig(nextDisaster.disasterType).symptoms);
+      setSelectedSymptoms((prev) => prev.filter((item) => nextSymptoms.has(item)));
+      setAutoDetectedSymptoms([]);
+    }
+  }
 
   function selectFarmland(parcel: Farmland) {
     setLand({
@@ -92,7 +118,6 @@ export function ReportForm({
 
   const cultivationNumber = land.cultivationAreaM2.trim() ? Number(land.cultivationAreaM2) : null;
   const cultivationPyeong = toPyeong(cultivationNumber);
-  const singleDisaster = disasters.length === 1 ? disasters[0] : null;
 
   return (
     <div className="space-y-4">
@@ -100,11 +125,75 @@ export function ReportForm({
 
       <form action={formAction} className="farmer-two-col">
         <input type="hidden" name="idempotencyKey" value={idempotencyKey} />
+        <input type="hidden" name="disasterEventId" value={activeDisaster.id} />
 
         {/* Step 1: 피해 정보 (모바일 step=1일 때만 표시, PC는 항상 좌측 표시) */}
         <section
           className={`farmer-page-card${mobileStep === 2 ? " step-hidden-mobile" : ""}`}
         >
+          {/* 현재 재해 유형별 맞춤 서식 헤더 */}
+          <div className="rounded-2xl bg-[var(--fill)] p-4">
+            <div className="flex items-start gap-3">
+              <FigmaIcon name="2d-report" size={38} />
+              <div className="min-w-0 flex-1 space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <strong className="text-[16px] font-bold text-[var(--foreground)]">
+                    {disasterForm.formTitle}
+                  </strong>
+                  <span
+                    className={
+                      period.isOpen
+                        ? "rounded-full bg-[var(--peach-soft)] px-2.5 py-0.5 text-[11px] font-bold text-[var(--active)]"
+                        : "rounded-full bg-[var(--pill-bg)] px-2.5 py-0.5 text-[11px] font-bold text-[var(--pill)]"
+                    }
+                  >
+                    {period.isOpen
+                      ? `${formatShortDate(activeDisaster.reportingDeadline)}까지 · ${period.badgeText}`
+                      : `기한 지남 (${formatShortDate(activeDisaster.reportingDeadline)} 마감)`}
+                  </span>
+                </div>
+                <p className="text-[13px] text-[var(--muted)]">
+                  {formatShortDate(activeDisaster.occurredAt)} 발생 · {disasterForm.summary}
+                </p>
+              </div>
+            </div>
+
+            {disasters.length > 1 && (
+              <div className="mt-3 flex flex-wrap gap-2 border-t border-[var(--line)] pt-3">
+                {disasters.map((d) => {
+                  const cfg = getDisasterFormConfig(d.disasterType);
+                  const st = getReportingPeriodStatus(d, todayYmd);
+                  const isSelected = String(d.id) === String(activeDisaster.id);
+                  return (
+                    <button
+                      key={d.id}
+                      type="button"
+                      aria-pressed={isSelected}
+                      onClick={() => selectDisaster(String(d.id))}
+                      className={`min-h-[38px] cursor-pointer rounded-xl border px-3 text-[13px] font-semibold transition ${
+                        isSelected
+                          ? "border-[var(--accent)] bg-[var(--peach-soft)] text-[var(--active)]"
+                          : "border-[var(--line)] bg-[var(--surface)] text-[var(--foreground-2)]"
+                      }`}
+                    >
+                      {cfg.label} ({st.badgeText})
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {!period.isOpen && (
+            <div className="callout-amber">
+              <div className="callout-amber-title">
+                <FigmaIcon name="2d-notice-warn" size={20} />
+                최초 신고기간이 지난 재해예요
+              </div>
+              <p>기록은 저장되지만 기한 후 자료로 표시되며, 공식 접수 여부는 담당자가 검토해요.</p>
+            </div>
+          )}
+
           <div>
             <h1 className="screen-title">어느 밭에 피해가 있나요?</h1>
             <p className="support-text">농가 정보를 확인하고 대략적인 피해 면적을 적어주세요.</p>
@@ -227,36 +316,6 @@ export function ReportForm({
             )}
           </div>
 
-          {singleDisaster ? (
-            <div className="flex items-center justify-between gap-2 rounded-2xl bg-[var(--fill)] px-4 py-3">
-              <div>
-                <span className="block text-xs font-bold text-[var(--muted)]">
-                  피해 종류 (자동 선택)
-                </span>
-                <strong className="text-base text-[var(--foreground)]">
-                  {disasterLabel(singleDisaster.disasterType)} ·{" "}
-                  {formatShortDate(singleDisaster.occurredAt)} 발생
-                </strong>
-              </div>
-              <input type="hidden" name="disasterEventId" value={singleDisaster.id} />
-            </div>
-          ) : (
-            <Field label="피해 종류">
-              <select
-                name="disasterEventId"
-                defaultValue={v.disasterEventId}
-                required
-                className={inputClass}
-              >
-                {disasters.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {disasterLabel(d.disasterType)} · {formatShortDate(d.occurredAt)} 발생
-                  </option>
-                ))}
-              </select>
-            </Field>
-          )}
-
           <DamageAreaField
             name="initialDamageAreaM2"
             label="피해 추정 면적"
@@ -289,28 +348,40 @@ export function ReportForm({
           </button>
         </section>
 
-        {/* Step 2: 사진 첨부 · 증상 설명 · 제출 (모바일 step=2일 때만 표시, PC는 항상 우측 표시) */}
+        {/* Step 2: 사진 첨부 · 재해별 증상 설명 · 제출 (모바일 step=2일 때만 표시, PC는 항상 우측 표시) */}
         <section
           className={`farmer-page-card${mobileStep === 1 ? " step-hidden-mobile" : ""}`}
         >
           <div>
-            <h2 className="screen-title text-[24px]">피해를 사진으로 남겨요</h2>
+            <h2 className="screen-title text-[24px]">{disasterForm.label} 피해를 사진으로 남겨요</h2>
             <p className="support-text mt-1">
               처음 찍은 사진은 신고 내역에 그대로 남아요. 사진이 부족해도 신고할 수 있어요.
             </p>
           </div>
 
-          <PhotoSlots defaults={["CLOSE_UP", "WHOLE_TREE", "FIELD_OVERVIEW"]} />
+          <PhotoSlots
+            key={activeDisaster.disasterType}
+            defaults={disasterForm.photoDefaults}
+            guideText={disasterForm.photoGuide}
+          />
 
           <div className="space-y-4 rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-4">
-            <h3 className="text-base font-bold text-[var(--foreground)]">피해 상태 알려주기</h3>
+            <div>
+              <h3 className="text-base font-bold text-[var(--foreground)]">
+                {disasterForm.label} 피해 상태 알려주기
+              </h3>
+              <p className="mt-0.5 text-xs text-[var(--muted)]">{disasterForm.summary}</p>
+            </div>
             <VoiceDescriptionField
               label="말이나 글로 설명"
               hint="선택"
+              placeholder={disasterForm.voicePlaceholder}
               defaultValue={v.description}
+              allowedSymptoms={disasterForm.symptoms}
               onAutoSymptoms={handleAutoSymptoms}
             />
             <SymptomFields
+              options={disasterForm.symptoms}
               selected={selectedSymptoms}
               onToggle={toggleSymptom}
               other={v.otherSymptoms}

@@ -2,6 +2,10 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { api } from "../lib/api";
 import { DEMO_FARMER_ID } from "../lib/demo";
+import {
+  getDisasterFormConfig,
+  getReportingPeriodStatus,
+} from "../lib/disaster-forms";
 import { formatArea, formatDate, formatShortDate } from "../lib/format";
 import { ClockControls } from "../ui/clock-controls";
 import { DesignHeader, FarmerNav } from "../ui/design-shell";
@@ -10,13 +14,29 @@ import { Skeleton } from "../ui/parts";
 import { ReportList } from "../ui/report-list";
 
 async function FarmerHome() {
-  const [reports, clock] = await Promise.all([api.myReports(DEMO_FARMER_ID), api.clock()]);
+  const [reports, clock, disasters] = await Promise.all([
+    api.myReports(DEMO_FARMER_ID),
+    api.clock(),
+    api.disasters(),
+  ]);
   const report = reports.find(({ status }) => status !== "DRAFT");
   const timeline = report ? await api.timeline(report.id) : null;
   const due = timeline?.checkpoints.findLast(({ state }) => state === "DUE");
   const checkpoints = timeline?.checkpoints ?? [];
   const citrus = !report || report.cropType?.includes("감귤");
   const regionLabel = report?.region ? `서귀포시 ${report.region}` : "서귀포시 남원읍";
+
+  const disasterItems = disasters.map((disaster) => ({
+    disaster,
+    form: getDisasterFormConfig(disaster.disasterType),
+    period: getReportingPeriodStatus(disaster, clock.today),
+  }));
+  const openDisasters = disasterItems.filter(({ period }) => period.isOpen);
+  const primaryOpen = openDisasters[0] ?? null;
+  const latestClosed = !primaryOpen ? disasterItems[0] ?? null : null;
+  const newReportHref = primaryOpen
+    ? `/reports/new?disasterId=${primaryOpen.disaster.id}`
+    : "/reports/new";
 
   const latestArea =
     timeline?.entries
@@ -38,6 +58,90 @@ async function FarmerHome() {
           농민용
         </Link>
       </div>
+
+      {/* 현재 진행 중인 피해 신고기간 안내 배너 */}
+      {openDisasters.length === 1 && primaryOpen ? (
+        <section className="farmer-page-card" aria-label="현재 피해 신고기간 안내">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="flex min-w-0 flex-1 items-start gap-3.5">
+              <FigmaIcon name="2d-report" size={44} />
+              <div className="min-w-0 flex-1 space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="day-pill">신고기간 진행 중 · {primaryOpen.period.badgeText}</span>
+                  <span className="text-[12px] font-medium text-[var(--muted)]">
+                    {formatShortDate(primaryOpen.disaster.occurredAt)} 발생 ·{" "}
+                    {formatShortDate(primaryOpen.disaster.reportingDeadline)}까지
+                  </span>
+                </div>
+                <h1 className="text-[20px] font-bold tracking-tight text-[var(--foreground)]">
+                  지금은 {primaryOpen.form.label} 피해 신고기간이에요
+                </h1>
+                <p className="text-[13px] leading-relaxed text-[var(--muted)]">
+                  {primaryOpen.form.formTitle}가 자동으로 열려요. {primaryOpen.form.summary}
+                </p>
+              </div>
+            </div>
+            <Link
+              href={newReportHref}
+              className="design-button primary max-[899px]:w-full min-[900px]:w-auto min-[900px]:px-6"
+            >
+              <FigmaIcon name="icon-file-white" size={18} />
+              {primaryOpen.form.label} 피해 신고하기
+            </Link>
+          </div>
+        </section>
+      ) : openDisasters.length > 1 ? (
+        <section className="farmer-page-card" aria-label="진행 중인 피해 신고기간 목록">
+          <div className="flex items-start gap-3">
+            <FigmaIcon name="2d-report" size={40} />
+            <div>
+              <span className="day-pill">신고기간 진행 중 · {openDisasters.length}건</span>
+              <h1 className="mt-1 text-[20px] font-bold tracking-tight text-[var(--foreground)]">
+                지금 신고할 수 있는 재해가 {openDisasters.length}건 있어요
+              </h1>
+              <p className="mt-0.5 text-[13px] text-[var(--muted)]">
+                해당 피해를 선택하면 그 재해에 맞는 신고 서식이 바로 열려요.
+              </p>
+            </div>
+          </div>
+          <ul className="grid gap-2.5 sm:grid-cols-2">
+            {openDisasters.map(({ disaster, form, period }) => (
+              <li key={disaster.id}>
+                <Link
+                  href={`/reports/new?disasterId=${disaster.id}`}
+                  className="flex items-center justify-between gap-3 rounded-2xl bg-[var(--fill)] p-3.5 transition hover:bg-[var(--peach-soft)]"
+                >
+                  <span className="min-w-0 flex-1">
+                    <span className="flex items-center gap-2">
+                      <strong className="text-[15px] font-bold text-[var(--foreground)]">
+                        {form.formTitle}
+                      </strong>
+                      <span className="rounded-full bg-[var(--peach-soft)] px-2 py-0.5 text-[11px] font-bold text-[var(--active)]">
+                        {period.badgeText}
+                      </span>
+                    </span>
+                    <span className="mt-0.5 block text-[12px] text-[var(--muted)]">
+                      {formatShortDate(disaster.reportingDeadline)}까지 · {form.summary}
+                    </span>
+                  </span>
+                  <FigmaIcon name="icon-chevron-muted" size={18} />
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : latestClosed ? (
+        <section className="callout-amber" aria-label="신고기간 마감 안내">
+          <div className="callout-amber-title">
+            <FigmaIcon name="2d-notice-warn" size={24} />
+            {latestClosed.form.label} 최초 신고기간이 지났어요 (
+            {formatShortDate(latestClosed.disaster.reportingDeadline)} 마감)
+          </div>
+          <p>
+            이미 접수한 신고가 있다면 아래 &lsquo;추가 피해 기록하기&rsquo;로 기한 후 관찰 기록을 이어서 남길 수 있어요. 공식 보완 접수 여부는 담당자가 검토해요.
+          </p>
+        </section>
+      ) : null}
 
       <div className="farmer-home-grid space-y-4 lg:space-y-0">
         {/* Left main column (Mobile: stacked, PC: left 1fr) */}
@@ -85,20 +189,23 @@ async function FarmerHome() {
                   추가 피해 기록하기
                 </Link>
               ) : (
-                <Link className="design-button primary" href="/reports/new">
+                <Link className="design-button primary" href={newReportHref}>
                   <FigmaIcon name="icon-plus-white" size={20} />
-                  첫 피해 신고하기
+                  {primaryOpen ? `${primaryOpen.form.label} 피해 신고하기` : "첫 피해 신고하기"}
                 </Link>
               )}
-              <Link href="/reports/new" className="design-button farmer-pc-only">
-                새 피해 신고하기
+              <Link href={newReportHref} className="design-button farmer-pc-only">
+                {primaryOpen ? `${primaryOpen.form.label} 새 신고` : "새 피해 신고하기"}
               </Link>
             </div>
           </section>
 
-          <Link href="/reports/new" className="design-button full farmer-secondary-cta farmer-mobile-only">
+          <Link
+            href={newReportHref}
+            className="design-button full farmer-secondary-cta farmer-mobile-only"
+          >
             <FigmaIcon name="icon-file-dark" size={20} />
-            새 피해 신고하기
+            {primaryOpen ? `${primaryOpen.form.label} 새 피해 신고하기` : "새 피해 신고하기"}
           </Link>
 
           <div className="farmer-divider farmer-mobile-only" />

@@ -8,12 +8,14 @@ import { inputClass } from "./parts";
  * selected/onToggle을 넘기면 음성 입력 자동 체크와 연동되는 제어 모드로 동작한다.
  */
 export function SymptomFields({
+  options = SYMPTOM_OPTIONS,
   checked,
   selected,
   onToggle,
   other,
   autoDetected,
 }: {
+  options?: readonly string[];
   checked?: string[];
   selected?: string[];
   onToggle?: (symptom: string) => void;
@@ -29,7 +31,7 @@ export function SymptomFields({
         <span className="ml-2 text-xs font-normal text-[var(--muted)]">여러 개 고를 수 있어요</span>
       </legend>
       <div className="flex flex-wrap gap-2">
-        {SYMPTOM_OPTIONS.map((symptom) => {
+        {options.map((symptom) => {
           const isChecked = isControlled ? selected.includes(symptom) : Boolean(checked?.includes(symptom));
           return (
             <label

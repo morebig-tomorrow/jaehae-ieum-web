@@ -16,7 +16,8 @@ async function NewObservation({
   const { id } = await params;
   const { report } = await getDemoReport(id);
   if (report.status === "DRAFT") redirect(`/reports/${report.id}`);
-  const clock = await api.clock();
+  const [clock, disasters] = await Promise.all([api.clock(), api.disasters()]);
+  const disaster = disasters.find((d) => d.id === report.disasterEventId);
   await io();
   return (
     <>
@@ -40,6 +41,7 @@ async function NewObservation({
               </div>
               <ObservationForm
                 action={addObservation.bind(null, report.id)}
+                disasterType={disaster?.disasterType}
                 defaultObservedAt={toLocalInput(clock.now)}
                 idempotencyKey={crypto.randomUUID()}
                 initialArea={

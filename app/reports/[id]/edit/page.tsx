@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { updateReport } from "@/app/actions";
+import { api } from "@/app/lib/api";
 import { getDemoReport } from "@/app/lib/report-page";
 import { DesignHeader } from "@/app/ui/design-shell";
 import { DraftEditForm } from "@/app/ui/draft-edit-form";
@@ -11,6 +12,8 @@ async function EditReport({ params }: Pick<PageProps<"/reports/[id]/edit">, "par
   const { id } = await params;
   const { report, initialObservation } = await getDemoReport(id);
   if (report.status !== "DRAFT") redirect(`/reports/${report.id}`);
+  const disasters = await api.disasters().catch(() => []);
+  const disaster = disasters.find((d) => d.id === report.disasterEventId);
 
   return (
     <>
@@ -33,6 +36,7 @@ async function EditReport({ params }: Pick<PageProps<"/reports/[id]/edit">, "par
                 action={updateReport.bind(null, report.id)}
                 report={report}
                 initial={initialObservation}
+                disasterType={disaster?.disasterType}
               />
             </section>
           </div>

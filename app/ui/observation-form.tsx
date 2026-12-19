@@ -2,6 +2,7 @@
 
 import { useActionState, useState } from "react";
 
+import { getDisasterFormConfig } from "../lib/disaster-forms";
 import type { FormState } from "../lib/types";
 import { SubmitButton } from "./buttons";
 import { DamageAreaField } from "./damage-area-field";
@@ -11,15 +12,17 @@ import { PhotoSlots } from "./photo-slots";
 import { SymptomFields } from "./symptom-fields";
 import { VoiceDescriptionField } from "./voice-description-field";
 
-/** 추가 피해 기록. 피그마 88:953 / 134:490 구성에 맞춰 관찰일·증상·추정 면적·사진 순으로 받는다. */
+/** 추가 피해 기록. 기존 신고의 재해 유형에 맞는 증상 선택지·촬영 가이드로 관찰을 받는다. */
 export function ObservationForm({
   action,
+  disasterType,
   idempotencyKey,
   defaultObservedAt,
   initialArea,
   cultivationAreaM2,
 }: {
   action: (prev: FormState, formData: FormData) => Promise<FormState>;
+  disasterType?: string;
   idempotencyKey: string;
   defaultObservedAt: string;
   initialArea?: string;
@@ -27,6 +30,7 @@ export function ObservationForm({
 }) {
   const [state, formAction] = useActionState(action, undefined);
   const v = state?.values ?? {};
+  const disasterForm = getDisasterFormConfig(disasterType);
 
   const [selectedSymptoms, setSelectedSymptoms] = useState<string[]>(() =>
     (v.symptoms ?? "").split(",").filter(Boolean),
@@ -60,6 +64,7 @@ export function ObservationForm({
 
       <section className="space-y-4">
         <SymptomFields
+          options={disasterForm.symptoms}
           selected={selectedSymptoms}
           onToggle={toggleSymptom}
           other={v.otherSymptoms}
@@ -68,9 +73,10 @@ export function ObservationForm({
         <VoiceDescriptionField
           label="추가 증상 설명"
           hint="말이나 글로 입력 · 선택"
-          placeholder="예: 며칠 지나니 상처 부위가 누렇게 변하고 감귤이 더 떨어졌어요"
+          placeholder={disasterForm.voicePlaceholder}
           rows={2}
           defaultValue={v.description}
+          allowedSymptoms={disasterForm.symptoms}
           onAutoSymptoms={handleAutoSymptoms}
         />
       </section>
@@ -92,7 +98,10 @@ export function ObservationForm({
             이전 사진과 비교할 수 있게 같은 밭이나 과실을 찍어 주세요.
           </p>
         </div>
-        <PhotoSlots defaults={["CLOSE_UP", "FIELD_OVERVIEW", "DAMAGE_ZONE"]} />
+        <PhotoSlots
+          defaults={disasterForm.photoDefaults}
+          guideText={disasterForm.photoGuide}
+        />
       </section>
 
       {state?.error && <Notice tone="red">{state.error} 사진은 다시 골라 주세요.</Notice>}
