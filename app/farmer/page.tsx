@@ -8,9 +8,10 @@ import {
   getReportingPeriodStatus,
 } from "../lib/disaster-forms";
 import { getFarmerProfile } from "../lib/farmer-session";
-import { formatArea, formatDate, formatShortDate } from "../lib/format";
-import { ClockControls } from "../ui/clock-controls";
+import { formatArea, formatShortDate } from "../lib/format";
 import { FarmerNav } from "../ui/design-shell";
+import { DisasterPeriodBanner } from "../ui/disaster-period-banner";
+import { AiCameraGuideButton } from "../ui/photo-tips-sheet";
 import { FarmerOnboarding } from "../ui/farmer-onboarding";
 import { FarmerParcelSlider } from "../ui/farmer-parcel-slider";
 import { FigmaIcon } from "../ui/figma-icon";
@@ -48,6 +49,8 @@ async function FarmerHome({
         nextPath={safeNext}
         openDisasterLabel={primaryOpen?.form.label}
         openDisasterBadge={primaryOpen?.period.badgeText}
+        openDisasterDays={primaryOpen?.period.daysRemaining}
+        openDisasterDeadline={primaryOpen ? formatShortDate(primaryOpen.disaster.reportingDeadline) : undefined}
       />
     );
   }
@@ -76,27 +79,18 @@ async function FarmerHome({
       {/* 네이티브 모바일 앱 상단 바 (웹 브랜드 헤더 없이 위치·사용자 중심 1줄) */}
       <div className="mobile-app-bar border-b border-[var(--line)]">
         <div className="mobile-app-bar-inner px-5">
-          <span className="inline-flex items-center gap-1.5 text-[15px] font-bold text-[var(--foreground)]">
-            <FigmaIcon name="icon-pin-dark" size={18} />
-            {regionLabel}
-          </span>
-          <div className="flex items-center gap-1.5">
-            <form action={resetFarmerProfile}>
-              <button
-                type="submit"
-                className="cursor-pointer rounded-full bg-[var(--fill)] px-2.5 py-1 text-[11.5px] font-bold text-[var(--muted)] transition hover:text-[var(--accent)]"
-                title="등록한 농가 정보를 비우고 처음 정보 기입 화면부터 다시 테스트합니다"
-              >
-                처음부터 다시 테스트
-              </button>
-            </form>
-            <Link
-              href="/"
-              className="rounded-full bg-[var(--fill)] px-2.5 py-1 text-[11.5px] font-bold text-[var(--foreground-2)]"
-              title="역할 선택 화면으로 이동"
+          <form action={resetFarmerProfile}>
+            <button
+              type="submit"
+              className="inline-flex min-w-0 cursor-pointer items-center gap-1.5 whitespace-nowrap text-[15px] font-bold text-[var(--foreground)] transition hover:opacity-75"
+              title="등록한 농가 정보를 비우고 처음부터 다시 테스트합니다"
             >
-              농민용
-            </Link>
+              <FigmaIcon name="icon-pin-dark" size={18} />
+              {regionLabel}
+            </button>
+          </form>
+          <div className="flex items-center gap-1.5">
+            <AiCameraGuideButton />
           </div>
         </div>
       </div>
@@ -106,50 +100,48 @@ async function FarmerHome({
           <PwaInstallBanner />
         </div>
 
-        {/* 풀블리드 시작 섹션: 바로 내 밭 선택해 피해 신고 */}
-        <section className="space-y-4 bg-white px-5 py-5" aria-label="바로 피해 신고 시작">
-          <div className="space-y-1.5">
-            <div className="flex flex-wrap items-center gap-2">
-              {primaryOpen ? (
-                <>
-                  <span className="day-pill">
-                    {primaryOpen.form.label} 신고기간 진행 중 · {primaryOpen.period.badgeText}
-                  </span>
-                  <span className="text-[12px] font-medium text-[var(--muted)]">
-                    {formatShortDate(primaryOpen.disaster.occurredAt)} 발생 ·{" "}
-                    {formatShortDate(primaryOpen.disaster.reportingDeadline)}까지
-                  </span>
-                </>
-              ) : activeDisaster ? (
-                <span className="day-pill day-pill-amber">
-                  {activeDisaster.form.label} 최초 신고기간 마감 (
-                  {formatShortDate(activeDisaster.disaster.reportingDeadline)})
-                </span>
-              ) : null}
-            </div>
+        {/* 인사와 진행 중인 재해 신고기간 */}
+        <section className="space-y-5 bg-white px-5 py-5" aria-label="내 시설과 피해 신고">
+          <div className="space-y-4">
+            {primaryOpen ? (
+              <DisasterPeriodBanner
+                label={primaryOpen.form.label}
+                badgeText={primaryOpen.period.badgeText}
+                daysRemaining={primaryOpen.period.daysRemaining}
+                occurredText={formatShortDate(primaryOpen.disaster.occurredAt)}
+                deadlineText={formatShortDate(primaryOpen.disaster.reportingDeadline)}
+              />
+            ) : activeDisaster ? (
+              <DisasterPeriodBanner
+                label={activeDisaster.form.label}
+                badgeText={activeDisaster.period.badgeText}
+                deadlineText={formatShortDate(activeDisaster.disaster.reportingDeadline)}
+                closed
+              />
+            ) : null}
             <h1 className="text-[23px] font-bold leading-[1.35] tracking-tight text-[var(--foreground)]">
               {profile.name}님, 피해가 있나요?
             </h1>
-            <p className="text-[13.5px] leading-relaxed text-[var(--muted)]">
-              {profile.bankName} {profile.accountNumber} · 본인 확인이 완료됐어요. 등록된 내 농지를
-              확인하고 피해 신고를 시작해 보세요.
-            </p>
           </div>
 
-          <FarmerParcelSlider parcels={parcels} />
-
-          <div className="flex flex-col gap-2">
-            <Link href={newReportBase} className="design-button primary">
-              <FigmaIcon name="icon-file-white" size={18} />
-              {primaryOpen
-                ? `${primaryOpen.form.label} 피해 신고 처음부터 시작하기`
-                : "새 피해 신고 시작하기"}
-            </Link>
+          <div className="space-y-3">
+            <div className="flex items-baseline justify-between gap-2">
+              <h2 className="section-heading">내 시설 {parcels.length}곳</h2>
+            </div>
+            <p className="text-[13px] leading-relaxed text-[var(--muted)]">
+              등록한 농지와 시설이에요. 피해가 생긴 곳을 골라 바로 신고하세요.
+            </p>
+            <FarmerParcelSlider
+              parcels={parcels}
+              reports={reports.filter((r) => !activeDisaster || r.disasterEventId === activeDisaster.disaster.id)}
+              newReportBase={newReportBase}
+            />
             <Link
               href={`${newReportBase}${newReportBase.includes("?") ? "&" : "?"}step=farmland&mode=manual`}
-              className="design-button full"
+              className="flex items-center justify-center gap-1 py-1.5 text-[13.5px] font-bold text-[var(--foreground-2)] hover:text-[var(--accent)]"
             >
-              다른 밭 직접 입력
+              목록에 없는 곳 신고하기
+              <FigmaIcon name="icon-chevron-muted" size={16} />
             </Link>
           </div>
 
@@ -173,13 +165,18 @@ async function FarmerHome({
 
         <section className="space-y-3.5 bg-white px-5 py-5">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h2 className="section-heading">내 신고</h2>
-            <Link
-              href="/reports"
-              className="text-[13px] font-bold text-[var(--accent)] hover:underline"
-            >
-              전체 보기 →
-            </Link>
+            <h2 className="section-heading">
+              내 신고 <span className="text-[var(--muted)]">{reports.length}</span>
+            </h2>
+            {reports.length > 3 && (
+              <Link
+                href="/reports"
+                className="inline-flex items-center gap-0.5 text-[13.5px] font-semibold text-[var(--muted)] hover:text-[var(--foreground)]"
+              >
+                전체 보기
+                <FigmaIcon name="icon-chevron-muted" size={16} />
+              </Link>
+            )}
           </div>
           <ReportList reports={reports.slice(0, 3)} />
           {cultivation != null && latestArea != null && damagePct != null && (
@@ -202,51 +199,7 @@ async function FarmerHome({
           )}
         </section>
 
-        <div className="mobile-app-divider" />
 
-        <section className="grid gap-3 bg-white px-5 py-5" aria-label="AI 촬영 및 보상 안내 바로가기">
-          <Link
-            href="/benefits"
-            className="flex items-center justify-between gap-3 rounded-2xl border border-[#ffd8bf] bg-[#fff8f3] p-4 transition hover:brightness-[0.98]"
-          >
-            <div className="min-w-0 flex-1">
-              <span className="inline-block rounded-full bg-[var(--accent)] px-2 py-0.5 text-[10.5px] font-bold text-white">
-                2026 농식품부 기준
-              </span>
-              <strong className="mt-1.5 block text-[15px] font-bold text-[var(--foreground)]">
-                예상 피해보상 · 지원 안내
-              </strong>
-              <p className="mt-0.5 text-[12px] text-[var(--muted)]">
-                농약대·정책자금 감면과 제외 사례를 한눈에 확인해요.
-              </p>
-            </div>
-            <FigmaIcon name="icon-chevron-dark" size={18} />
-          </Link>
-          <Link
-            href="/camera-guide?returnTo=/reports/new"
-            className="flex items-center justify-between gap-3 rounded-2xl border border-[var(--line)] bg-[var(--fill)] p-4 transition hover:bg-[var(--fill-soft)]"
-          >
-            <div className="flex min-w-0 flex-1 items-start gap-3">
-              <FigmaIcon name="2d-ai-scan" size={38} />
-              <div className="min-w-0 flex-1">
-                <strong className="block text-[15px] font-bold text-[var(--foreground)]">
-                  AI 촬영 가이드 · 즉시 분석
-                </strong>
-                <p className="mt-0.5 text-[12px] text-[var(--muted)]">
-                  음성 안내로 거리·각도를 맞추고 손상률을 확인해요.
-                </p>
-              </div>
-            </div>
-            <FigmaIcon name="icon-chevron-muted" size={18} />
-          </Link>
-        </section>
-
-        <div className="px-5 py-3">
-          <details className="demo-clock">
-            <summary>시연 날짜 제어 · 현재 {formatDate(clock.today)}</summary>
-            <ClockControls />
-          </details>
-        </div>
       </main>
 
       <FarmerNav active="home" />

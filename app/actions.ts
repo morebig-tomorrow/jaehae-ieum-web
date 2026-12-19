@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 
 import { ApiError, api } from "./lib/api";
 import { DEMO_FARMER_ID } from "./lib/demo";
-import { parseFarmerProfileCookie } from "./lib/farmer-profile";
+import { PARCEL_NAME_MAX, parseFarmerProfileCookie } from "./lib/farmer-profile";
 import {
   clearFarmerProfileCookie,
   getFarmerProfile,
@@ -438,7 +438,7 @@ export async function updateReport(reportId: number, _prev: FormState, formData:
   }
   await tryReview(reportId);
   revalidatePath("/", "layout");
-  redirect(`/reports/${reportId}`);
+  redirect(`/reports/${reportId}?step=confirm`);
 }
 
 /** 관리자 화면: 지금 미배정 신고로 권역별 배치안을 만든다. 승인 전에는 아무것도 확정하지 않는다. */
@@ -478,6 +478,28 @@ export async function saveFarmerProfile(_prev: FormState, formData: FormData): P
   revalidatePath("/farmer");
   revalidatePath("/reports/new");
   redirect(nextPath);
+}
+
+/** 홈의 내 시설 카드에서 농지 이름을 바꾼다. 저장된 농가 정보(쿠키) 안의 이름만 고친다. */
+export async function renameFarmerParcel(
+  parcelId: string,
+  rawName: string,
+): Promise<{ error?: string }> {
+  const name = rawName.trim();
+  if (!name) return { error: "이름을 입력해 주세요." };
+  if (name.length > PARCEL_NAME_MAX) return { error: `이름은 ${PARCEL_NAME_MAX}자까지 쓸 수 있어요.` };
+  const profile = await getFarmerProfile();
+  if (!profile) return { error: "농가 정보를 찾지 못했어요. 처음부터 다시 등록해 주세요." };
+  if (!profile.parcels.some((parcel) => parcel.id === parcelId)) {
+    return { error: "이름을 바꿀 농지를 찾지 못했어요." };
+  }
+  await setFarmerProfileCookie({
+    ...profile,
+    parcels: profile.parcels.map((parcel) => (parcel.id === parcelId ? { ...parcel, name } : parcel)),
+  });
+  revalidatePath("/farmer");
+  revalidatePath("/reports/new");
+  return {};
 }
 
 /** 농민 온보딩 초기화: 처음부터 다시 테스트할 수 있게 저장된 농가 정보를 비운다. */

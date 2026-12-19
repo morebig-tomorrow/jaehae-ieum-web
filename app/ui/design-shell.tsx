@@ -37,7 +37,7 @@ export function DesignHeader({
         ) : outcome ? (
           <div className="flex w-full items-center justify-between gap-2">
             <div className="brand-line">
-              <Link className="back-link" href="/farmer" aria-label="농민 홈으로">
+              <Link className="back-link" href="/farmer" aria-label="신고자 홈으로">
                 <FigmaIcon name="icon-arrow-left" size={22} />
               </Link>
               <span className="text-[17px] font-semibold">{title}</span>
@@ -57,9 +57,9 @@ export function DesignHeader({
   );
 }
 
-export function FarmerNav({ active }: { active: "home" | "reports" | "schedule" | "benefits" }) {
+export function FarmerNav({ active }: { active: "home" | "new" | "reports" }) {
   return (
-    <nav aria-label="농민 화면 메뉴" className="farmer-nav">
+    <nav aria-label="신고자 화면 메뉴" className="farmer-nav">
       <div className="farmer-width">
         <Link href="/farmer" aria-current={active === "home" ? "page" : undefined}>
           <FigmaIcon
@@ -68,26 +68,28 @@ export function FarmerNav({ active }: { active: "home" | "reports" | "schedule" 
           />
           홈
         </Link>
+        <Link
+          href="/reports/new"
+          className="farmer-nav-primary"
+          aria-current={active === "new" ? "page" : undefined}
+        >
+          <span className="farmer-nav-primary-mark">
+            {/* 신고서 작성: 문서 위에 연필 */}
+            <svg aria-hidden="true" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="white" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M13 3H7a2 2 0 00-2 2v14a2 2 0 002 2h5" />
+              <path d="M13 3l5 5v2" />
+              <path d="M8.5 9.5h4M8.5 13h3" />
+              <path d="M19.4 13.6a1.4 1.4 0 012 2L16 21l-2.8.7.7-2.8z" />
+            </svg>
+          </span>
+          신고하기
+        </Link>
         <Link href="/reports" aria-current={active === "reports" ? "page" : undefined}>
           <FigmaIcon
             name={active === "reports" ? "icon-file-dark" : "icon-file-muted"}
             size={24}
           />
           내 신고
-        </Link>
-        <Link href="/schedule" aria-current={active === "schedule" ? "page" : undefined}>
-          <FigmaIcon
-            name={active === "schedule" ? "icon-calendar-dark" : "icon-calendar-muted"}
-            size={24}
-          />
-          관찰 일정
-        </Link>
-        <Link href="/benefits" aria-current={active === "benefits" ? "page" : undefined}>
-          <FigmaIcon
-            name={active === "benefits" ? "icon-checklist-dark" : "icon-checklist-muted"}
-            size={24}
-          />
-          보상 안내
         </Link>
       </div>
     </nav>

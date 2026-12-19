@@ -32,7 +32,7 @@ async function DayGuide({ params, searchParams }: DayPageProps) {
   return (
     <>
       <DesignHeader
-        back={`/schedule?reportId=${report.id}`}
+        back={`/reports/${report.id}`}
         title={`${dayNumber}일 차 다시 살펴보기`}
         borderless
         farmerNavActive="schedule"
