@@ -20,12 +20,12 @@ const STATUS_PILL: Record<Report["status"], { text: string; cls: string }> = {
 
 export function ReportList({
   reports,
-  disasterName,
+  disasterNames,
   showManageActions = false,
 }: {
   reports: Report[];
   /** 내 신고 화면(Figma 12)은 "12월 7일 · 우박 피해"처럼 재해 이름을 함께 쓴다. */
-  disasterName?: string;
+  disasterNames?: Record<number, string | undefined>;
   showManageActions?: boolean;
 }) {
   const withdrawnIds = useWithdrawnReportIds();
@@ -54,7 +54,7 @@ export function ReportList({
         const isDraft = report.status === "DRAFT";
         const date = formatShortDate(report.reportedAt ?? report.createdAt);
         const metaLine = [
-          disasterName,
+          disasterNames?.[report.id],
           isDraft ? `${date} 작성 시작` : `${date} 신고`,
           report.reportNumber ?? `초안 ${report.id}번`,
         ]

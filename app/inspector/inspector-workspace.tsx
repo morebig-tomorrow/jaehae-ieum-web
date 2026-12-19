@@ -9,7 +9,7 @@ import { FigmaIcon } from "../ui/figma-icon";
 import { inspectorDraft } from "./draft-storage";
 import { LedgerScreen, PreviewScreen } from "./ledger-screens";
 import {
-  ANGLES, buildInspection, emptySurvey, parcels, summarize, toNumber, zoneFallenRate, zoneLeafRate,
+  allPhotos, ANGLES, buildInspection, emptySurvey, emptyZone, isCitrusCrop, parcels, summarize, toNumber, zoneFallenRate, zoneLeafRate,
   type Angle, type Case, type Photo, type Step, type Survey, type Zone,
 } from "./model";
 import { PhotosScreen, RateScreen, ResultsScreen, ReviewScreen, SubmittedScreen, SupportScreen } from "./result-screens";
@@ -109,7 +109,8 @@ export function InspectorWorkspace({ report, visits, observations, disaster, est
   const restored = useRef(false);
 
   const parcelList = parcels(report);
-  const summary = report ? summarize(survey, parcelList) : null;
+  const usesFruitSampling = isCitrusCrop(report?.cropType ?? parcelList[0]?.name);
+  const summary = report ? summarize(survey, parcelList, usesFruitSampling) : null;
   const visit: Case | null = report && {
     report,
     name: [report.region, report.cropType].filter(Boolean).join(" ") || "농가 정보 미확인",
@@ -128,11 +129,25 @@ export function InspectorWorkspace({ report, visits, observations, disaster, est
       .then((draft) => {
         restored.current = true;
         if (draft?.version !== 2) return;
-        setSurvey(mapPhotos(draft.survey, (photo) => ({ ...photo, url: photo.file ? URL.createObjectURL(photo.file) : "" })));
-        setSavedStep(draft.step);
+        const restoredSurvey = mapPhotos(draft.survey, (photo) => ({
+          ...photo, url: photo.file ? URL.createObjectURL(photo.file) : "",
+        }));
+        let resumeStep = draft.step;
+        if (!usesFruitSampling) {
+          const { sample } = allPhotos(restoredSurvey, true);
+          restoredSurvey.extras = [...restoredSurvey.extras, ...sample];
+          restoredSurvey.zones = restoredSurvey.zones.map(() => emptyZone());
+          const unfinishedRate = summarize(restoredSurvey, parcels(report), false).farmRate == null;
+          if (["zones", "items", "sample", "support"].includes(resumeStep) ||
+              (unfinishedRate && ["photos", "review", "ledger", "preview"].includes(resumeStep))) {
+            resumeStep = "rate";
+          }
+        }
+        setSurvey(restoredSurvey);
+        setSavedStep(resumeStep);
       })
       .catch(() => setError("이 기기에서 임시저장 자료를 읽지 못했어요."));
-  }, [report]);
+  }, [report, usesFruitSampling]);
 
   // 조사 중 입력은 이 기기에 자동으로 저장한다.
   useEffect(() => {
@@ -304,7 +319,7 @@ export function InspectorWorkspace({ report, visits, observations, disaster, est
     void withBusy(async () => {
       await begin();
       const ids = new Map<string, number>();
-      for (const zone of survey.zones) {
+      for (const zone of usesFruitSampling ? survey.zones : []) {
         for (const slot of [...ANGLES.map(({ key }) => key), "leaf" as const]) {
           const photo = zone.photos[slot];
           if (!photo) continue;
@@ -323,7 +338,7 @@ export function InspectorWorkspace({ report, visits, observations, disaster, est
 
       const uploaded = mapPhotos(survey, (photo) => ({ ...photo, evidenceId: ids.get(photo.revision) }));
       const result = await deliverInspection(
-        report!.id, buildInspection(uploaded, parcelList, survey.inspectorName.trim()), [...ids.values()], idempotencyKey,
+        report!.id, buildInspection(uploaded, parcelList, survey.inspectorName.trim(), usesFruitSampling), [...ids.values()], idempotencyKey,
       );
       if (result?.error) throw new Error(result.error);
       await inspectorDraft(report!.id, { draft: null }).catch(() => undefined);
@@ -333,7 +348,7 @@ export function InspectorWorkspace({ report, visits, observations, disaster, est
     });
   }
 
-  const back = BACK[step];
+  const back = !usesFruitSampling && step === "rate" ? "symptoms" : !usesFruitSampling && step === "photos" ? "rate" : BACK[step];
   const showNav = step === "home" || step === "drafts" || step === "results";
   const total = visits.length + finishedCount;
   const openDrafts = () => go("drafts");
@@ -372,7 +387,7 @@ export function InspectorWorkspace({ report, visits, observations, disaster, est
         return <MismatchScreen survey={survey} onChange={update} onBack={(value) => landChecked(value, "farmland")}
           onContinue={(value) => landChecked(value, "symptoms")} onSave={openDrafts} />;
       case "symptoms":
-        return <SymptomsScreen visit={visit} survey={survey} onChange={update} onStart={() => go("zones")} onSave={openDrafts} />;
+        return <SymptomsScreen visit={visit} survey={survey} onChange={update} usesFruitSampling={usesFruitSampling} onStart={() => go(usesFruitSampling ? "zones" : "rate")} onSave={openDrafts} />;
       case "zones":
         return <ZonesScreen visit={visit} survey={survey} onChange={update} onNext={() => go("items")} onSave={openDrafts} />;
       case "items":
@@ -383,15 +398,15 @@ export function InspectorWorkspace({ report, visits, observations, disaster, est
           onChange={(change) => updateZone(zoneIndex, change)} onCapture={(slot, camera) => capture({ zone: zoneIndex, slot }, camera)}
           onCount={() => countFruit(zoneIndex)} onNext={saveZone} onSave={openDrafts} />;
       case "rate":
-        return <RateScreen visit={visit} survey={survey} summary={summary} onChange={update} onNext={() => go("support")} />;
+        return <RateScreen visit={visit} survey={survey} summary={summary} onChange={update} onNext={() => go(usesFruitSampling ? "support" : "photos")} />;
       case "support":
         return <SupportScreen summary={summary} onNext={() => go("photos")} />;
       case "photos":
-        return <PhotosScreen survey={survey} error={error} onCapture={(camera) => capture("extra", camera)}
+        return <PhotosScreen survey={survey} usesFruitSampling={usesFruitSampling} error={error} onCapture={(camera) => capture("extra", camera)}
           onRemove={removeExtra} onNext={() => go("review")} onSave={openDrafts} />;
       case "review":
         return <ReviewScreen visit={visit} survey={survey} summary={summary}
-          onLedger={() => go("ledger")} onSample={() => go("sample")} />;
+          onLedger={() => go("ledger")} onSample={() => go(usesFruitSampling ? "sample" : "rate")} />;
       case "ledger":
         return <LedgerScreen visit={visit} survey={survey} summary={summary} disaster={disaster ?? {}}
           onChange={(patch) => setSurvey((previous) => ({ ...previous, ledger: { ...previous.ledger, ...patch } }))}
@@ -413,7 +428,7 @@ export function InspectorWorkspace({ report, visits, observations, disaster, est
               <button type="button" className="ins-back" aria-label="이전 화면" disabled={busy} onClick={() => go(back)}>
                 <FigmaIcon name="icon-arrow-left" size={22} />
               </button>
-              <h2>{TITLES[step]}</h2>
+              <h2>{step === "rate" && !usesFruitSampling ? "피해율 입력" : TITLES[step]}</h2>
             </>
           ) : (
             <Link href="/" className="brand-line">

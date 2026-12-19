@@ -4,8 +4,9 @@ import Link from "next/link";
 import { useState, useTransition, type ReactNode } from "react";
 import { confirmAllocation, proposeAllocation } from "../actions";
 import { formatArea, formatShortDate } from "../lib/format";
+import { disasterLabel, STATUS_LABEL } from "../lib/labels";
 import { PHOTO_DAMAGE_STYLE, type PhotoDamageStatus } from "../lib/photo-damage";
-import type { Allocation, Report, Team } from "../lib/types";
+import type { Allocation, Disaster, Report, Team } from "../lib/types";
 import { AiAnalysisOverlay } from "../ui/ai-progress-overlay";
 import { FigmaIcon } from "../ui/figma-icon";
 import { useWithdrawnReportIds } from "../ui/report-manage-actions";
@@ -20,24 +21,14 @@ type OfficialView =
   | "reports"
   | "reports-pending"
   | "reports-withdrawn"
-  | "case-detail"
-  | "review-compare"
-  | "review-draft"
-  | "review-result"
-  | "plan"
   | "allocation"
   | "allocation-confirm"
   | "allocation-done"
-  | "ledger-draft"
-  | "ledger-edit"
-  | "ledger-confirm"
-  | "ledger-done";
+  | "ledger-draft";
 
-type ReviewDecision = "extra-check" | "accepted" | "deferred";
-type MapDisasterFilter = "HAIL" | "STRONG_WIND" | "COLD_DAMAGE";
 type MapStatusFilter = "ALL" | "PENDING" | "UNASSIGNED" | "ASSIGNED";
 
-type DemoCase = {
+type OfficialCase = {
   reportNumber: string;
   region: string;
   regionCrop: string;
@@ -49,14 +40,16 @@ type DemoCase = {
   reviewLabel: string;
   reviewTone: "amber" | "green" | "neutral";
   assignmentLabel: string;
-  liveId?: number;
+  liveId: number;
+  status: Report["status"];
+  disasterEventId: number;
   virtual?: boolean;
   village?: string | null;
   damageAreaM2?: number | null;
   photoDamageStatus?: PhotoDamageStatus;
 };
 
-function PhotoDamageLabel({ row }: { row: DemoCase }) {
+function PhotoDamageLabel({ row }: { row: OfficialCase }) {
   const status = row.photoDamageStatus ?? "UNKNOWN";
   return (
     <div title={status === "UNKNOWN" ? undefined : row.symptoms}>
@@ -70,64 +63,17 @@ function PhotoDamageLabel({ row }: { row: DemoCase }) {
 
 function CaseDetailsLink({
   row,
-  openDemoCase,
   view,
   className = "cursor-pointer font-bold text-[var(--krds-blue-dark)] hover:underline",
   children = row.reportNumber,
 }: {
-  row: DemoCase;
-  openDemoCase: () => void;
+  row: OfficialCase;
   view?: "compare" | "ledger";
   className?: string;
   children?: ReactNode;
 }) {
-  if (row.liveId != null && !row.virtual) {
-    return <Link href={`/official/reports/${row.liveId}${view ? `?view=${view}` : ""}`} className={className}>{children}</Link>;
-  }
-  return <button type="button" onClick={openDemoCase} className={className}>{children}</button>;
+  return <Link href={`/official/reports/${row.liveId}${view ? `?view=${view}` : ""}`} className={className}>{children}</Link>;
 }
-
-const SEED_CASES: DemoCase[] = [
-  {
-    reportNumber: "JEJU-2026-0001",
-    region: "남원읍",
-    regionCrop: "남원읍 · 노지감귤",
-    reportedDate: "12월 7일",
-    estimatedArea: "1,800㎡",
-    areaChange: "1,000㎡ → 1,800㎡ (추가 +800㎡)",
-    symptoms: "과피 상처 → 변색·부패 의심·낙과",
-    teamLabel: "남원읍 조사 1팀 (예상 60분)",
-    reviewLabel: "보완 검토",
-    reviewTone: "amber",
-    assignmentLabel: "조사 대기",
-  },
-  {
-    reportNumber: "JEJU-2026-0002",
-    region: "성산읍",
-    regionCrop: "성산읍 · 월동무",
-    reportedDate: "12월 8일",
-    estimatedArea: "720㎡",
-    areaChange: "720㎡ (최초 신고)",
-    symptoms: "잎 손상 · 표면 상처",
-    teamLabel: "성산읍 조사 4팀 (예상 45분)",
-    reviewLabel: "검토 완료",
-    reviewTone: "green",
-    assignmentLabel: "배정 완료",
-  },
-  {
-    reportNumber: "JEJU-2026-0003",
-    region: "표선면",
-    regionCrop: "표선면 · 노지감귤",
-    reportedDate: "12월 9일",
-    estimatedArea: "540㎡",
-    areaChange: "540㎡ (최초 신고)",
-    symptoms: "과피 상처 · 낙과",
-    teamLabel: "표선면 조사 6팀 (예상 40분)",
-    reviewLabel: "자료 확인",
-    reviewTone: "neutral",
-    assignmentLabel: "조사 대기",
-  },
-];
 
 /** 가상 신고(seed)의 신고인 ID 접두어. Backend DemoReportSeeder와 같다. */
 export const VIRTUAL_FARMER_PREFIX = "virtual-farmer-";
@@ -162,12 +108,14 @@ function villageOf(location: string | null | undefined) {
 
 export function OfficialWorkspace({
   liveReports,
+  disasters,
   initialView = "dashboard",
   photoDamageByReport,
   teams = [],
   pendingSupplementReportIds = [],
 }: {
   liveReports: Report[];
+  disasters: Disaster[];
   initialView?: OfficialNavTarget;
   photoDamageByReport: Record<number, { status: PhotoDamageStatus; symptoms: string }>;
   teams?: Team[];
@@ -176,21 +124,14 @@ export function OfficialWorkspace({
   const [allocation, setAllocation] = useState<Allocation | null>(null);
   const [allocationError, setAllocationError] = useState<string | null>(null);
   const [allocationPending, startAllocation] = useTransition();
-  const [view, setView] = useState<OfficialView>(initialView);
-  const [decision, setDecision] = useState<ReviewDecision>("accepted");
-  const [allocationApproved, setAllocationApproved] = useState(false);
-  const [ledgerConfirmed, setLedgerConfirmed] = useState(false);
+  const [view, setView] = useState<OfficialView>(initialView === "review-compare" ? "reports-pending" : initialView);
   const [govSubmissionGenerated, setGovSubmissionGenerated] = useState(false);
   const withdrawnIds = useWithdrawnReportIds();
-  const [mapDisasterFilter, setMapDisasterFilter] = useState<MapDisasterFilter>("HAIL");
+  const [mapDisasterFilter, setMapDisasterFilter] = useState<Disaster["disasterType"] | "ALL">("ALL");
   const [mapStatusFilter, setMapStatusFilter] = useState<MapStatusFilter>("ALL");
   const [selectedMapRegion, setSelectedMapRegion] = useState<string>("남원읍");
   const [selectedMapCaseId, setSelectedMapCaseId] = useState<string | null>(null);
-  const [opinionText, setOpinionText] = useState(
-    "농지와 작물이 신고 내용과 일치합니다. 감귤 상처와 낙과를 현장에서 확인했으며, 실제 측정 면적은 1,620㎡입니다.\n부패 의심 증상과 최초 우박의 관련성은 추가 확인이 필요합니다.",
-  );
-
-  const liveCases: DemoCase[] = liveReports
+  const liveCases: OfficialCase[] = liveReports
     .filter((r) => r.status !== "DRAFT" && r.reportNumber)
     .map((r) => ({
       reportNumber: r.reportNumber ?? `JEJU-${r.id}`,
@@ -207,40 +148,47 @@ export function OfficialWorkspace({
       reviewTone: pendingSupplementReportIds.includes(r.id) ? "amber" : "neutral",
       assignmentLabel: r.status === "SUBMITTED" ? "조사 대기" : "배정 완료",
       liveId: r.id,
+      status: r.status,
+      disasterEventId: r.disasterEventId,
       virtual: r.farmerId.startsWith(VIRTUAL_FARMER_PREFIX),
       village: villageOf(r.location),
       damageAreaM2: r.initialDamageAreaM2,
       photoDamageStatus: photoDamageByReport[r.id]?.status,
     }));
 
-  // 백엔드에 신고가 있으면 그 데이터만 쓴다. 비어 있을 때(백엔드 미연결)만 화면 시안용 예시 3건을 보여준다.
-  const mergedCases = (liveCases.length > 0 ? liveCases : SEED_CASES).toSorted((a, b) =>
-    a.reportNumber.localeCompare(b.reportNumber),
-  );
-  const primaryCase = mergedCases.find((c) => !c.virtual) ?? mergedCases[0] ?? SEED_CASES[0];
+  const mergedCases = liveCases.toSorted((a, b) => a.reportNumber.localeCompare(b.reportNumber));
   const totalCases = mergedCases.length;
   const pendingCases = mergedCases.filter((c) => c.reviewTone === "amber");
-  const reviewCase = pendingCases[0] ?? primaryCase;
-  const ledgerCase = liveReports.find(({ status }) => status === "INSPECTED" || status === "CONFIRMED");
+  const reviewCase = pendingCases[0] ?? mergedCases.find((c) => !c.virtual) ?? mergedCases[0];
+  const ledgerCases = mergedCases.filter(({ status }) => status === "INSPECTED" || status === "CONFIRMED");
   const withdrawnCases = mergedCases.filter((c) => c.liveId != null && withdrawnIds.includes(c.liveId));
-  const REGION_STATS = regionStats(mergedCases);
+  const disasterTypes = new Map(disasters.map(({ id, disasterType }) => [id, disasterType]));
+  const disasterFilters = [...new Set(disasters.map(({ disasterType }) => disasterType))];
+  const casesForDisaster = mapDisasterFilter === "ALL" ? mergedCases : mergedCases.filter(
+    ({ disasterEventId }) => disasterTypes.get(disasterEventId) === mapDisasterFilter,
+  );
+  const mapCases = casesForDisaster.filter((row) => {
+    if (mapStatusFilter === "PENDING") return row.reviewTone === "amber";
+    if (mapStatusFilter === "UNASSIGNED") return row.status === "SUBMITTED";
+    if (mapStatusFilter === "ASSIGNED") return row.status !== "SUBMITTED";
+    return true;
+  });
+  const mapPendingCases = mapCases.filter((c) => c.reviewTone === "amber");
+  const REGION_STATS = regionStats(mapCases);
   const topRegion = REGION_STATS.toSorted((a, b) => b.count - a.count)[0];
   const regionSummary = REGION_STATS.map((r) => `${r.region} ${r.count}`).join(" · ");
   const recommendedTeams = REGION_STATS.reduce((sum, r) => sum + Math.ceil(r.count / CASES_PER_TEAM), 0);
-  const casesInSelectedRegion = mergedCases.filter((c) => c.region === selectedMapRegion);
-  const selectedMapCase =
-    mergedCases.find((c) => c.reportNumber === selectedMapCaseId) ??
-    casesInSelectedRegion.find((c) => !c.virtual) ??
-    casesInSelectedRegion[0] ??
-    primaryCase;
+  const casesInSelectedRegion = mapCases.filter((c) => c.region === selectedMapRegion);
+  const selectedMapCase = casesInSelectedRegion.find((c) => c.reportNumber === selectedMapCaseId) ??
+    casesInSelectedRegion.find((c) => !c.virtual) ?? casesInSelectedRegion[0];
 
   // 조사팀 배치 (Figma 89:1167, 89:1304, 89:1408). 백엔드 배치 규칙의 결과를 그대로 보여준다.
-  const caseById = new Map(mergedCases.filter((c) => c.liveId).map((c) => [c.liveId as number, c]));
+  const caseById = new Map(mergedCases.map((c) => [c.liveId, c]));
   const teamName = (id: number) => teams.find((t) => t.id === id)?.name.replace("가상 조사팀 ", "") ?? `${id}`;
   const waitingByRegion = (region: string) =>
     mergedCases.filter((c) => c.region === region && c.assignmentLabel === "조사 대기").length;
   // 균등 배치: 6팀을 세 권역에 2팀씩 고정하고 팀당 6건까지 맡기는 단순 비교안 (시뮬레이션).
-  const evenTeamsPerRegion = Math.max(1, Math.floor((teams.length || 6) / MAP_REGION_NAMES.length));
+  const evenTeamsPerRegion = Math.floor(teams.length / MAP_REGION_NAMES.length);
   const evenCapacity = evenTeamsPerRegion * CASES_PER_TEAM;
   const evenHandled = MAP_REGION_NAMES.reduce((sum, r) => sum + Math.min(waitingByRegion(r), evenCapacity), 0);
   const waitingTotal = MAP_REGION_NAMES.reduce((sum, r) => sum + waitingByRegion(r), 0);
@@ -269,14 +217,10 @@ export function OfficialWorkspace({
     if (
       view === "reports" ||
       view === "reports-pending" ||
-      view === "reports-withdrawn" ||
-      view === "case-detail"
+      view === "reports-withdrawn"
     )
-      return "reports";
-    if (view === "review-compare" || view === "review-draft" || view === "review-result")
-      return "review";
+      return view === "reports-pending" ? "review" : "reports";
     if (
-      view === "plan" ||
       view === "allocation" ||
       view === "allocation-confirm" ||
       view === "allocation-done"
@@ -288,7 +232,7 @@ export function OfficialWorkspace({
   const breadcrumb = (() => {
     switch (view) {
       case "dashboard":
-        return "홈 > 행정 업무 > 서귀포시 · 2026년 12월 우박";
+        return "홈 > 행정 업무 > 농업재해 업무 현황";
       case "map":
         return "홈 > 행정 업무 > 제주 농가 피해 지도 대시보드";
       case "analytics":
@@ -299,15 +243,6 @@ export function OfficialWorkspace({
         return "홈 > 행정 업무 > 신고 관리 · 상태별 보기";
       case "reports-withdrawn":
         return "홈 > 행정 업무 > 신고 관리 · 수정·취하 이력";
-      case "case-detail":
-        return `홈 > 행정 업무 > 신고 상세 · ${primaryCase.reportNumber}`;
-      case "review-compare":
-      case "review-draft":
-        return `홈 > 행정 업무 > 보완 검토 · ${primaryCase.reportNumber}`;
-      case "review-result":
-        return `홈 > 행정 업무 > 보완 검토 결과 · ${primaryCase.reportNumber}`;
-      case "plan":
-        return `홈 > 행정 업무 > 현장 준비 · ${primaryCase.reportNumber}`;
       case "allocation":
         return "홈 > 행정 업무 > 조사팀 배치안";
       case "allocation-confirm":
@@ -315,30 +250,9 @@ export function OfficialWorkspace({
       case "allocation-done":
         return "홈 > 행정 업무 > 조사팀 배치 결과";
       case "ledger-draft":
-        return `홈 > 행정 업무 > 현장 결과 · ${primaryCase.reportNumber}`;
-      case "ledger-edit":
-        return `홈 > 행정 업무 > 조사대장 검토 · ${primaryCase.reportNumber}`;
-      case "ledger-confirm":
-        return `홈 > 행정 업무 > 최종 확인 · ${primaryCase.reportNumber}`;
-      case "ledger-done":
-        return "홈 > 행정 업무 > 조사대장 저장 결과";
+        return "홈 > 행정 업무 > 조사대장";
     }
   })();
-
-  const decisionMeta: Record<ReviewDecision, { title: string; desc: string }> = {
-    "extra-check": {
-      title: "추가 확인을 기록했습니다",
-      desc: "현장 체크리스트에 동일 농지와 전경 확인 항목을 추가합니다. 확정된 배정은 유지됩니다.",
-    },
-    accepted: {
-      title: "자료를 수용했습니다",
-      desc: "추가 사진과 신고자의 관찰 기록이 기존 신고에 검토 자료로 남습니다.",
-    },
-    deferred: {
-      title: "검토를 보류했습니다",
-      desc: "관찰 기록을 보존합니다. 이후 자료가 추가되면 다시 검토할 수 있습니다.",
-    },
-  };
 
   return (
     <div className="official-shell">
@@ -346,7 +260,7 @@ export function OfficialWorkspace({
         activeNav={activeNav}
         onNavigate={(target) => {
           if (target === "allocation") openAllocation();
-          else if (target === "review-compare" && pendingCases.length) setView("reports-pending");
+          else if (target === "review-compare") setView("reports-pending");
           else setView(target);
         }}
       />
@@ -384,12 +298,12 @@ export function OfficialWorkspace({
               </div>
               <div className="kpi-card">
                 <span className="kpi-label green">가용 조사팀</span>
-                <strong className="kpi-value">{teams.length || 6}팀</strong>
+                <strong className="kpi-value">{teams.length}팀</strong>
                 <span className="kpi-sub">권역별로 배치 가능</span>
               </div>
             </div>
 
-            <div className="grid gap-4 lg:grid-cols-[1fr_340px]">
+            {reviewCase && <div className="grid gap-4 lg:grid-cols-[1fr_340px]">
               <div className="krds-info-box justify-center">
                 <strong className="text-[16px] text-[var(--krds-text)]">오늘 먼저 볼 신고</strong>
                 <p className="text-[15px] font-bold text-[var(--krds-text)]">
@@ -406,13 +320,12 @@ export function OfficialWorkspace({
                   row={reviewCase}
                   view="compare"
                   className="design-button blue-primary w-full"
-                  openDemoCase={() => setView("review-compare")}
                 >
                   <FigmaIcon name="icon-gallery-white" size={18} />
-                  추가 자료 검토하기
+                  {pendingCases.length ? "추가 자료 검토하기" : "신고 상세 보기"}
                 </CaseDetailsLink>
               </div>
-            </div>
+            </div>}
 
             <section className="space-y-3">
               <div>
@@ -436,10 +349,10 @@ export function OfficialWorkspace({
                     </tr>
                   </thead>
                   <tbody>
-                    {[primaryCase, ...mergedCases.filter((c) => c !== primaryCase)].slice(0, 3).map((row) => (
+                    {mergedCases.slice(0, 3).map((row) => (
                       <tr key={row.reportNumber}>
                         <td>
-                          <CaseDetailsLink row={row} openDemoCase={() => setView("case-detail")} />
+                          <CaseDetailsLink row={row} />
                         </td>
                         <td>{row.regionCrop}</td>
                         <td>{row.reportedDate}</td>
@@ -449,9 +362,7 @@ export function OfficialWorkspace({
                           <span className={`krds-pill ${row.reviewTone}`}>{row.reviewLabel}</span>
                         </td>
                         <td>
-                          {allocationApproved && row.reportNumber === primaryCase.reportNumber
-                            ? "배정 완료"
-                            : row.assignmentLabel}
+                          {row.assignmentLabel}
                         </td>
                       </tr>
                     ))}
@@ -501,7 +412,7 @@ export function OfficialWorkspace({
                   제주 농가 피해 지도 현황
                 </h1>
                 <p className="mt-1 text-[15px] text-[var(--krds-text-2)]">
-                  2026년 12월 6일 제주 우박 피해 접수 농가({totalCases}건)의 밀집 구역과 현장조사 배정 현황을 지도에서 한눈에 확인합니다.
+                  제주 농가의 피해 신고와 현장조사 배정 현황을 확인합니다.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -526,29 +437,29 @@ export function OfficialWorkspace({
             <div className="kpi-grid">
               <div className="kpi-card">
                 <span className="kpi-label">전체 피해 접수</span>
-                <strong className="kpi-value">{totalCases}건</strong>
+                <strong className="kpi-value">{mapCases.length}건</strong>
                 <span className="kpi-sub">{regionSummary}</span>
               </div>
               <div className="kpi-card">
                 <span className="kpi-label text-[#dc2626]!">접수 집중 구역</span>
                 <strong className="kpi-value text-[#dc2626]!">
-                  {topRegion.region} {topRegion.count}건
+                  {topRegion.count ? `${topRegion.region} ${topRegion.count}건` : "해당 없음"}
                 </strong>
-                <span className="kpi-sub">시연 접수 중 {topRegion.percent}%</span>
+                <span className="kpi-sub">선택 조건의 신고 중 {topRegion.percent}%</span>
               </div>
               <div className="kpi-card">
                 <span className="kpi-label amber">보완 자료 검토 대기</span>
-                <strong className="kpi-value">{pendingCases.length}건</strong>
+                <strong className="kpi-value">{mapPendingCases.length}건</strong>
                 <span className="kpi-sub">
-                  {pendingCases.length > 0
-                    ? `${pendingCases[0].reportNumber} 외 추가 관찰 자료`
+                  {mapPendingCases.length > 0
+                    ? `${mapPendingCases[0].reportNumber} 외 추가 관찰 자료`
                     : "검토할 추가 자료가 없습니다"}
                 </span>
               </div>
               <div className="kpi-card">
-                <span className="kpi-label green">권역 재배치 추천</span>
+                <span className="kpi-label green">권역별 필요 팀 수 (추정)</span>
                 <strong className="kpi-value">
-                  {recommendedTeams}팀 · {totalCases}건
+                  {recommendedTeams}팀 · {mapCases.length}건
                 </strong>
                 <span className="kpi-sub">
                   {REGION_STATS.map((r) => `${r.region.slice(0, 2)} ${Math.ceil(r.count / CASES_PER_TEAM)}팀`).join(" · ")}
@@ -562,9 +473,11 @@ export function OfficialWorkspace({
                 <span className="mr-1 text-[13px] font-bold text-[var(--krds-text)]">재해 유형</span>
                 {(
                   [
-                    { id: "HAIL", label: `우박 (${totalCases})` },
-                    { id: "STRONG_WIND", label: "강풍 (0)" },
-                    { id: "COLD_DAMAGE", label: "냉해 (0)" },
+                    { id: "ALL", label: `전체 (${totalCases})` },
+                    ...disasterFilters.map((type) => ({
+                      id: type,
+                      label: `${disasterLabel(type)} (${mergedCases.filter(({ disasterEventId }) => disasterTypes.get(disasterEventId) === type).length})`,
+                    })),
                   ] as const
                 ).map((item) => (
                   <button
@@ -622,7 +535,7 @@ export function OfficialWorkspace({
                 </div>
 
                 <JejuDamageMap
-                  cases={mergedCases.map((c) => ({
+                  cases={mapCases.map((c) => ({
                     id: c.reportNumber,
                     region: c.region,
                     label: `${c.reportNumber} · ${c.regionCrop} · ${PHOTO_DAMAGE_STYLE[c.photoDamageStatus ?? "UNKNOWN"].label}`,
@@ -631,7 +544,7 @@ export function OfficialWorkspace({
                     photoDamageStatus: c.photoDamageStatus ?? "UNKNOWN",
                   }))}
                   selectedRegion={selectedMapRegion}
-                  selectedCaseId={selectedMapCase.reportNumber}
+                  selectedCaseId={selectedMapCase?.reportNumber ?? null}
                   onSelectRegion={(region) => {
                     setSelectedMapRegion(region);
                     setSelectedMapCaseId(null);
@@ -689,7 +602,7 @@ export function OfficialWorkspace({
               </section>
 
               <aside className="flex flex-col gap-4">
-                <section className="kpi-card gap-3 p-5">
+                {selectedMapCase ? <section className="kpi-card gap-3 p-5">
                   <div className="flex items-center justify-between gap-2">
                     <h2 className="text-[17px] font-bold text-[var(--krds-text)]">선택 농가 상세</h2>
                     <span className={`krds-pill ${selectedMapCase.reviewTone}`}>
@@ -728,7 +641,6 @@ export function OfficialWorkspace({
                     <CaseDetailsLink
                       row={selectedMapCase}
                       className="design-button blue-primary text-[14px]"
-                      openDemoCase={() => setView("case-detail")}
                     >
                       <FigmaIcon name="icon-file-white" size={16} />
                       사건 상세 열기
@@ -737,13 +649,12 @@ export function OfficialWorkspace({
                       row={selectedMapCase}
                       view="compare"
                       className="design-button blue-outline text-[14px]"
-                      openDemoCase={() => setView("review-compare")}
                     >
                       <FigmaIcon name="icon-gallery-blue" size={16} />
                       보완 자료 비교
                     </CaseDetailsLink>
                   </div>
-                </section>
+                </section> : <p className="kpi-card">선택한 권역에 해당하는 신고가 없습니다.</p>}
 
                 <section className="kpi-card gap-3 p-5">
                   <h2 className="text-[17px] font-bold text-[var(--krds-text)]">
@@ -955,7 +866,7 @@ export function OfficialWorkspace({
                       return (
                         <tr key={row.reportNumber}>
                           <td>
-                            <CaseDetailsLink row={row} openDemoCase={() => setView("case-detail")} />
+                            <CaseDetailsLink row={row} />
                           </td>
                           <td>{row.regionCrop}</td>
                           <td>{row.reportedDate}</td>
@@ -989,8 +900,7 @@ export function OfficialWorkspace({
             {view === "reports-pending" && (
               <div className="flex flex-wrap gap-3">
                 {pendingCases[0] && (
-                  <CaseDetailsLink row={pendingCases[0]} view="compare" className="design-button blue-primary"
-                    openDemoCase={() => setView("review-compare")}>비교 자료 확인하기</CaseDetailsLink>
+                  <CaseDetailsLink row={pendingCases[0]} view="compare" className="design-button blue-primary">비교 자료 확인하기</CaseDetailsLink>
                 )}
                 <button
                   type="button"
@@ -1004,387 +914,13 @@ export function OfficialWorkspace({
           </>
         )}
 
-        {/* 04 · 사건 상세 (89:486) */}
-        {view === "case-detail" && (
-          <>
-            <div className="official-title-block">
-              <div className="flex flex-wrap items-center gap-2 pb-2">
-                <span className="krds-pill amber">추가 자료 검토 대기</span>
-                <span className="krds-pill neutral">
-                  {allocationApproved ? "현장 배정 완료" : "현장 배정 대기"}
-                </span>
-                <span className="krds-pill neutral gap-1">
-                  <FigmaIcon name="icon-calendar-muted" size={14} />
-                  변경 이력: 수정·취하 없음
-                </span>
-              </div>
-              <h1>남원읍 노지감귤 외 1건 우박 피해 (2 / 10건)</h1>
-              <p>
-                피해자 홍길동(본인 · 세대주 · 가족 3명) · 농업경영체 등록(일치) · 재해보험 미가입 ·
-                개인정보 동의 완료
-              </p>
-            </div>
-            <KrdsStepper activeStep={2} />
-
-            <div className="kpi-grid kpi-grid-3">
-              <div className="kpi-card">
-                <span className="kpi-label muted">전체 경작 면적</span>
-                <strong className="kpi-value">3,300㎡</strong>
-                <span className="kpi-sub">피해 1: 3,300㎡ · 피해 2: 1,650㎡ (2필지)</span>
-              </div>
-              <div className="kpi-card">
-                <span className="kpi-label">최초 신고자 추정</span>
-                <strong className="kpi-value">1,000㎡</strong>
-                <span className="kpi-sub">12월 7일 · 피해 1(1,000㎡) · 피해 2(650㎡)</span>
-              </div>
-              <div className="kpi-card">
-                <span className="kpi-label amber">추가 신고자 추정</span>
-                <strong className="kpi-value">1,800㎡</strong>
-                <span className="kpi-sub">12월 11일 · 후속 관찰</span>
-              </div>
-            </div>
-
-            <section className="space-y-3">
-              <h2 className="text-[19px] font-bold text-[var(--krds-text)]">시점별 기록</h2>
-              <div className="krds-table-wrap">
-                <table className="krds-table">
-                  <thead>
-                    <tr>
-                      <th>날짜</th>
-                      <th>단계</th>
-                      <th>보인 변화</th>
-                      <th>증거</th>
-                      <th>추정 면적</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr>
-                      <td>12월 7일</td>
-                      <td>최초 신고</td>
-                      <td>과피 상처와 과실 파손</td>
-                      <td>사진 2장</td>
-                      <td>1,000㎡</td>
-                    </tr>
-                    <tr>
-                      <td>12월 9일</td>
-                      <td>재관찰</td>
-                      <td>기존 상처를 다시 확인</td>
-                      <td>사진 2장</td>
-                      <td>—</td>
-                    </tr>
-                    <tr>
-                      <td>12월 11일</td>
-                      <td>추가 관찰</td>
-                      <td>변색·부패 의심·낙과</td>
-                      <td>사진 3장</td>
-                      <td className="font-bold text-[var(--krds-text)]">1,800㎡</td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-            </section>
-
-            <div className="flex flex-wrap gap-3">
-              <button
-                type="button"
-                className="design-button blue-primary"
-                onClick={() => setView("review-compare")}
-              >
-                사진과 변화 비교하기
-              </button>
-              <button
-                type="button"
-                className="design-button border border-[var(--krds-border)] bg-[var(--krds-bg)]"
-                onClick={() => setView("plan")}
-              >
-                조사 계획 열기
-              </button>
-            </div>
-          </>
-        )}
-
-        {/* 05 · 자료 비교와 AI 근거 (89:634) */}
-        {view === "review-compare" && (
-          <>
-            <div className="official-title-block">
-              <h1>최초 신고와 추가 관찰 비교</h1>
-              <p>같은 신고번호에 연결된 두 시점 자료입니다. 촬영 대상과 피해 범위를 비교해 주세요.</p>
-            </div>
-            <KrdsStepper activeStep={2} />
-
-            <div className="grid gap-4 md:grid-cols-2">
-              <article className="kpi-card gap-4">
-                <div className="flex items-center justify-between">
-                  <strong className="text-[18px] text-[var(--krds-text)]">최초 신고</strong>
-                  <span className="krds-pill neutral gap-1.5">
-                    <FigmaIcon name="icon-calendar-dark" size={14} />
-                    12월 7일
-                  </span>
-                </div>
-                <div className="flex items-center gap-4">
-                  <div className="h-[110px] w-[118px] flex-none overflow-hidden rounded-xl border border-black/10">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src="/figma/citrus-stone.png"
-                      alt="최초 신고 사진"
-                      className="h-full w-full object-cover"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <p className="text-[13px] text-[var(--krds-muted)]">신고자 추정 피해 면적</p>
-                    <p className="text-[28px] font-bold text-[var(--krds-text)]">1,000㎡</p>
-                    <p className="text-[13px] text-[var(--krds-text-2)]">과피 상처와 파손 · 사진 2장</p>
-                  </div>
-                </div>
-              </article>
-
-              <article className="kpi-card gap-4">
-                <div className="flex items-center justify-between">
-                  <strong className="text-[18px] text-[var(--krds-text)]">추가 관찰</strong>
-                  <span className="krds-pill amber gap-1.5">
-                    <FigmaIcon name="icon-calendar-dark" size={14} />
-                    12월 11일
-                  </span>
-                </div>
-                <div className="flex items-center gap-4">
-                  <div className="h-[110px] w-[118px] flex-none overflow-hidden rounded-xl border border-black/10">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src="/figma/citrus-day5-rot.png"
-                      alt="추가 관찰 변색·부패 의심 과실 사진"
-                      className="h-full w-full object-cover"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <p className="text-[13px] text-[var(--krds-muted)]">신고자 추정 피해 면적</p>
-                    <p className="text-[28px] font-bold text-[var(--krds-text)]">1,800㎡</p>
-                    <p className="text-[13px] text-[var(--krds-text-2)]">변색·부패 의심·낙과 · 사진 3장</p>
-                  </div>
-                </div>
-              </article>
-            </div>
-
-            <div className="grid gap-4 md:grid-cols-2">
-              <div className="krds-info-box">
-                <div className="flex items-center gap-2 font-bold">
-                  <FigmaIcon name="icon-file-blue" size={18} />
-                  사진에서 관찰된 변화
-                </div>
-                <p className="text-[14px] leading-relaxed">
-                  추가 사진에서 열매가 땅에 떨어진 모습이 보입니다. 변색과 부패 의심은 신고자의 기록입니다.
-                </p>
-              </div>
-              <div className="krds-warn-box">
-                <div className="flex items-center gap-2 font-bold">
-                  <FigmaIcon name="icon-warning-amber" size={18} />
-                  동일 대상 확인 불가
-                </div>
-                <p className="text-[14px] leading-relaxed">
-                  다른 과실이나 다른 구역일 수 있어 피해 증가율과 원인을 확정할 수 없습니다. 현장에서 면적과 상태를 확인하세요.
-                </p>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap gap-3">
-              <button
-                type="button"
-                className="design-button blue-primary"
-                onClick={() => setView("review-draft")}
-              >
-                <FigmaIcon name="icon-file-white" size={18} />
-                보완 요청서 검토하기
-              </button>
-              <button
-                type="button"
-                className="design-button border border-[var(--krds-border)] bg-[var(--krds-bg)]"
-                onClick={() => setView("case-detail")}
-              >
-                신고 원본 보기
-              </button>
-            </div>
-          </>
-        )}
-
-        {/* 06 · 보완 요청서 초안 (89:750) */}
-        {view === "review-draft" && (
-          <>
-            <div className="official-title-block">
-              <h1>추가 자료 검토 결정</h1>
-              <p>AI가 작성한 초안을 확인하고 담당자가 검토 결과를 선택합니다.</p>
-            </div>
-            <KrdsStepper activeStep={2} />
-
-            <div className="kpi-card gap-3 bg-[var(--krds-surface)]">
-              <span className="krds-pill amber w-fit">담당자 검토 대기</span>
-              <h2 className="text-[18px] font-bold text-[var(--krds-text)]">보완 요청서 초안</h2>
-              <p className="text-[15px] leading-relaxed text-[var(--krds-text)]">
-                같은 농지에서 나무 전체와 밭 전경을 촬영해 주세요. 피해 범위는 현장에서 측정합니다.
-              </p>
-              <p className="text-[13px] text-[var(--krds-muted)]">
-                신고자 제출 자료 · 12월 11일 09:42 · 기존 추정 1,000㎡ / 추가 추정 1,800㎡ · 사진 3장
-              </p>
-            </div>
-
-            <div className="krds-info-box">
-              <strong className="text-[14px]">결정의 의미</strong>
-              <p className="text-[14px]">
-                보완 접수 및 인정은 관할 기관 절차를 따르며, 아래에서 담당자 판단을 기록합니다.
-              </p>
-            </div>
-
-            <div className="flex flex-wrap gap-3">
-              <button
-                type="button"
-                className="design-button blue-primary"
-                onClick={() => {
-                  setDecision("extra-check");
-                  setView("review-result");
-                }}
-              >
-                추가 확인으로 기록
-              </button>
-              <button
-                type="button"
-                className="design-button blue-outline"
-                onClick={() => {
-                  setDecision("accepted");
-                  setView("review-result");
-                }}
-              >
-                자료 수용
-              </button>
-              <button
-                type="button"
-                className="design-button border border-[var(--krds-border)] bg-[var(--krds-bg)]"
-                onClick={() => {
-                  setDecision("deferred");
-                  setView("review-result");
-                }}
-              >
-                검토 보류
-              </button>
-              <button
-                type="button"
-                className="design-button"
-                onClick={() => setView("review-compare")}
-              >
-                사진 비교로 돌아가기
-              </button>
-            </div>
-          </>
-        )}
-
-        {/* 07/08/09 · 보완 검토 결과 (89:832, 89:906, 89:981) */}
-        {view === "review-result" && (
-          <>
-            <div className="official-title-block">
-              <span className="krds-pill green mb-2">검토 기록 완료</span>
-              <h1>{decisionMeta[decision].title}</h1>
-              <p>{decisionMeta[decision].desc}</p>
-            </div>
-            <KrdsStepper activeStep={2} />
-
-            <div className="krds-info-box">
-              <strong className="text-[14px]">기존 자료 연결 유지</strong>
-              <p className="text-[14px]">
-                담당자 검토 상태가 저장되었습니다. 최초 신고 원본과 확정된 조사 일정은 유지됩니다.
-              </p>
-            </div>
-
-            <div className="flex flex-wrap gap-3">
-              <button
-                type="button"
-                className="design-button blue-primary"
-                onClick={() => setView("plan")}
-              >
-                현장조사 계획 열기
-              </button>
-              <button
-                type="button"
-                className="design-button border border-[var(--krds-border)] bg-[var(--krds-bg)]"
-                onClick={() => setView("review-draft")}
-              >
-                보완 요청서 다시 보기
-              </button>
-            </div>
-          </>
-        )}
-
-        {/* 10 · 조사 계획 (89:1055) */}
-        {view === "plan" && (
-          <>
-            <div className="official-title-block">
-              <h1>현장조사 계획</h1>
-              <p>남원읍 노지감귤 · 방문 예상 60분 · 제출 사진과 시점별 기록을 바탕으로 작성한 조사 계획</p>
-            </div>
-            <KrdsStepper activeStep={3} />
-
-            <div className="krds-table-wrap">
-              <table className="krds-table">
-                <thead>
-                  <tr>
-                    <th>분류</th>
-                    <th>확인할 일</th>
-                    <th>근거</th>
-                    <th>예상 작업</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr>
-                    <td className="font-bold">방문 확인</td>
-                    <td>농지 위치와 작물이 신고와 일치하는지 확인</td>
-                    <td>최초 신고 · 12월 7일</td>
-                    <td>위치 및 작물 확인</td>
-                  </tr>
-                  <tr>
-                    <td className="font-bold">증상 확인</td>
-                    <td>감귤 상처·변색·부패 의심·낙과 확인</td>
-                    <td>추가 관찰 · 12월 11일</td>
-                    <td>사진과 대조</td>
-                  </tr>
-                  <tr>
-                    <td className="font-bold">범위 확인</td>
-                    <td>피해 범위 직접 측정과 현장 사진 첨부</td>
-                    <td>최초·추가 신고자 추정</td>
-                    <td>측정값 기록</td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-
-            <div className="krds-warn-box">
-              <strong className="text-[14px]">추가 자료가 들어오면 변경을 제안합니다</strong>
-              <p className="text-[14px]">
-                확정된 팀 배정은 자동 변경하지 않습니다. 담당자가 검토한 뒤에만 새 배정안을 적용합니다.
-              </p>
-            </div>
-
-            <div className="flex flex-wrap gap-3">
-              <button
-                type="button"
-                className="design-button blue-primary"
-                onClick={openAllocation}
-              >
-                조사팀 배치안 보기
-              </button>
-              <button
-                type="button"
-                className="design-button border border-[var(--krds-border)] bg-[var(--krds-bg)]"
-                onClick={() => setView("review-compare")}
-              >
-                사진 비교로 돌아가기
-              </button>
-            </div>
-          </>
-        )}
-
         {/* 11 · 권역별 조사팀 배치안 (89:1167) */}
         {view === "allocation" && (
           <>
             <div className="official-title-block">
               <h1>권역별 조사팀 배치</h1>
               <p>
-                미배정 신고 {waitingTotal}건 · 가용 조사팀 {teams.length || 6}팀 기준 권역별 추천 배치안입니다.
+                미배정 신고 {waitingTotal}건 · 가용 조사팀 {teams.length}팀 기준 권역별 추천 배치안입니다.
                 균등 배치 수치는 비교용 시뮬레이션입니다.
               </p>
             </div>
@@ -1474,13 +1010,11 @@ export function OfficialWorkspace({
               >
                 배치 승인 내용 확인
               </button>
-              <button
-                type="button"
-                className="design-button border border-[var(--krds-border)] bg-[var(--krds-bg)]"
-                onClick={() => setView("plan")}
-              >
-                조사 계획 보기
-              </button>
+              {allocation?.assignments[0] && (
+                <Link href={`/official/reports/${allocation.assignments[0].reportId}?view=plan`} className="design-button blue-outline">
+                  조사 계획 보기
+                </Link>
+              )}
             </div>
           </>
         )}
@@ -1533,7 +1067,6 @@ export function OfficialWorkspace({
                     const result = await confirmAllocation(allocation.id);
                     if (result.allocation) {
                       setAllocation(result.allocation);
-                      setAllocationApproved(true);
                       setView("allocation-done");
                     } else {
                       setAllocationError(result.error ?? "배치안을 승인하지 못했습니다.");
@@ -1594,8 +1127,8 @@ export function OfficialWorkspace({
                         <td>{c?.regionCrop ?? "-"}</td>
                         <td>{visit.estimatedMinutes}분</td>
                         <td>
-                          <span className={visit.visitOrder === 1 ? "krds-pill blue" : "krds-pill neutral"}>
-                            {visit.visitOrder === 1 ? "현장 확인" : "방문 대기"}
+                          <span className="krds-pill neutral">
+                            {c && c.status !== "SUBMITTED" ? STATUS_LABEL[c.status] : "방문 대기"}
                           </span>
                         </td>
                       </tr>
@@ -1627,247 +1160,30 @@ export function OfficialWorkspace({
           </>
         )}
 
-        {/* 14 · 조사대장 초안 (89:1518) */}
         {view === "ledger-draft" && (
           <>
-            {ledgerCase && <Link href={`/official/reports/${ledgerCase.id}?view=ledger`} className="design-button blue-primary self-start">등록된 현장 결과의 조사대장 열기</Link>}
             <div className="official-title-block">
-              <h1>농업피해 조사대장 초안</h1>
-              <p>현장 사진과 직접 측정값을 기반으로 작성된 조사대장 초안입니다. 담당자가 검토한 뒤 확정합니다.</p>
+              <h1>농가별 농업피해 조사대장</h1>
+              <p>현장조사가 끝난 신고의 조사대장을 확인합니다.</p>
             </div>
             <KrdsStepper activeStep={4} />
-
-            <div className="kpi-grid kpi-grid-3">
-              <div className="kpi-card">
-                <span className="kpi-label muted">최초 신고자 추정</span>
-                <strong className="kpi-value">1,000㎡</strong>
-                <span className="kpi-sub">12월 7일 최초 신고</span>
-              </div>
-              <div className="kpi-card">
-                <span className="kpi-label amber">추가 신고자 추정</span>
-                <strong className="kpi-value">1,800㎡</strong>
-                <span className="kpi-sub">12월 11일 관찰 기록</span>
-              </div>
-              <div className="kpi-card border-[var(--krds-blue)] bg-[var(--krds-blue-soft)]">
-                <span className="kpi-label">현장 직접 측정</span>
-                <strong className="kpi-value">1,620㎡</strong>
-                <span className="kpi-sub">12월 13일 현장 측정</span>
-              </div>
-            </div>
-
             <div className="krds-table-wrap">
               <table className="krds-table">
-                <thead>
-                  <tr>
-                    <th>확인 항목</th>
-                    <th>현장 결과</th>
-                    <th>연결 근거</th>
-                    <th>검토 표시</th>
-                  </tr>
-                </thead>
+                <thead><tr><th>신고번호</th><th>권역 · 작물</th><th>상태</th><th>조사대장</th></tr></thead>
                 <tbody>
-                  <tr>
-                    <td className="font-bold">농지와 작물</td>
-                    <td>일치</td>
-                    <td>밭 전경 E-13-02</td>
-                    <td>
-                      <span className="krds-pill green">확인됨</span>
-                    </td>
-                  </tr>
-                  <tr>
-                    <td className="font-bold">과실 상처·낙과</td>
-                    <td>관찰됨</td>
-                    <td>과실 E-13-01 · 낙과 E-13-03</td>
-                    <td>
-                      <span className="krds-pill green">확인됨</span>
-                    </td>
-                  </tr>
-                  <tr>
-                    <td className="font-bold">부패 의심</td>
-                    <td>확인 어려움</td>
-                    <td>추가 관찰 E-11-03</td>
-                    <td>
-                      <span className="krds-pill amber">추가 확인</span>
-                    </td>
-                  </tr>
-                  <tr>
-                    <td className="font-bold">재해 관련성</td>
-                    <td>추가 확인 필요</td>
-                    <td>최초 신고와 현장 기록</td>
-                    <td>
-                      <span className="krds-pill neutral">담당자 판단</span>
-                    </td>
-                  </tr>
+                  {ledgerCases.map((row) => (
+                    <tr key={row.liveId}>
+                      <td><CaseDetailsLink row={row} /></td>
+                      <td>{row.regionCrop}</td>
+                      <td>{STATUS_LABEL[row.status]}</td>
+                      <td><CaseDetailsLink row={row} view="ledger">조사대장 열기</CaseDetailsLink></td>
+                    </tr>
+                  ))}
+                  {!ledgerCases.length && (
+                    <tr><td colSpan={4}>등록된 현장조사 결과가 없습니다.</td></tr>
+                  )}
                 </tbody>
               </table>
-            </div>
-
-            {/* 법정 필수 검증 (행안부·농식품부, Figma 89:1518 / 234:728) */}
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--krds-blue-border)] bg-[var(--krds-blue-soft)] px-4 py-3">
-              <strong className="text-[13.5px] font-bold text-[var(--krds-blue-dark)]">
-                법정 필수 검증 (행안부·농식품부)
-              </strong>
-              <div className="flex flex-wrap gap-2">
-                <span className="krds-pill green">농업경영체 · 실경작 일치</span>
-                <span className="krds-pill green">재해보험 미가입 (중복 없음)</span>
-                <span className="krds-pill green">휴경·불법시설 해당 없음</span>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap gap-3">
-              <button
-                type="button"
-                className="design-button blue-primary"
-                onClick={() => setView("ledger-edit")}
-              >
-                조사 의견 검토·수정
-              </button>
-              <button
-                type="button"
-                className="design-button border border-[var(--krds-border)] bg-[var(--krds-bg)]"
-                onClick={() => setView("allocation-done")}
-              >
-                현장 배정 결과 보기
-              </button>
-            </div>
-          </>
-        )}
-
-        {/* 15 · 조사 의견 수정 (89:1648) */}
-        {view === "ledger-edit" && (
-          <>
-            <div className="official-title-block">
-              <h1>조사 의견 검토</h1>
-              <p>현장에서 확인한 사실, 확인이 어려운 사항과 근거 문구를 구분해 검토하세요.</p>
-            </div>
-            <KrdsStepper activeStep={4} />
-
-            <label className="block space-y-2">
-              <span className="text-[14px] font-bold text-[var(--krds-text)]">담당자 검토 의견</span>
-              <textarea
-                rows={5}
-                value={opinionText}
-                onChange={(e) => setOpinionText(e.target.value)}
-                className="w-full rounded-[10px] border border-[var(--krds-border)] bg-[var(--krds-bg)] p-4 text-[15px] leading-relaxed text-[var(--krds-text)] outline-none focus:border-[var(--krds-blue)]"
-              />
-            </label>
-
-            <div className="krds-warn-box">
-              <strong className="text-[14px]">확정 전에 승인 내용을 검토하세요</strong>
-              <p className="text-[14px]">
-                조사대장 확정 후 관할 기관의 재해 인정 및 지원 절차가 이어집니다.
-              </p>
-            </div>
-
-            <div className="flex flex-wrap gap-3">
-              <button
-                type="button"
-                className="design-button blue-primary"
-                onClick={() => setView("ledger-confirm")}
-              >
-                조사대장 확정 확인
-              </button>
-              <button
-                type="button"
-                className="design-button border border-[var(--krds-border)] bg-[var(--krds-bg)]"
-                onClick={() => setView("ledger-draft")}
-              >
-                초안으로 돌아가기
-              </button>
-            </div>
-          </>
-        )}
-
-        {/* 16 · 조사대장 확정 확인 (89:1726) */}
-        {view === "ledger-confirm" && (
-          <>
-            <div className="official-title-block">
-              <h1>조사대장을 확정할까요?</h1>
-              <p>신고번호, 현장 측정값과 남은 확인 사항을 최종 검토해 주세요.</p>
-            </div>
-            <KrdsStepper activeStep={4} />
-
-            <div className="report-summary border border-[var(--krds-border)]">
-              <dl>
-                <div>
-                  <dt>신고번호</dt>
-                  <dd>{primaryCase.reportNumber}</dd>
-                </div>
-                <div>
-                  <dt>현장 측정 면적</dt>
-                  <dd>1,620㎡ (현장 측정)</dd>
-                </div>
-                <div>
-                  <dt>남은 사항</dt>
-                  <dd>부패 의심 증상과 재해 관련성 확인 필요</dd>
-                </div>
-                <div>
-                  <dt>현장 연명 확인</dt>
-                  <dd>조사원·피해 농업인 서명 확인 대기</dd>
-                </div>
-                <div>
-                  <dt>확정 후 행정 반영</dt>
-                  <dd>읍·면·동 확인 및 전산 입력용 자료 준비</dd>
-                </div>
-              </dl>
-            </div>
-
-            <div className="flex flex-wrap gap-3">
-              <button
-                type="button"
-                className="design-button blue-primary"
-                onClick={() => {
-                  setLedgerConfirmed(true);
-                  setView("ledger-done");
-                }}
-              >
-                시연 조사대장 저장
-              </button>
-              <button
-                type="button"
-                className="design-button border border-[var(--krds-border)] bg-[var(--krds-bg)]"
-                onClick={() => setView("ledger-edit")}
-              >
-                의견으로 돌아가기
-              </button>
-            </div>
-          </>
-        )}
-
-        {/* 17 · 조사 완료 (89:1801) */}
-        {view === "ledger-done" && (
-          <>
-            <div className="official-title-block">
-              <span className="krds-pill green mb-2">
-                {ledgerConfirmed ? "조사대장 확정 완료" : "조사대장 확인"}
-              </span>
-              <h1>조사대장이 확정·저장됐습니다</h1>
-              <p>확정한 내용과 계속 확인할 사항을 같은 신고번호에 보관합니다.</p>
-            </div>
-            <KrdsStepper activeStep={4} />
-
-            <div className="krds-info-box">
-              <strong className="text-[15px]">
-                {primaryCase.reportNumber} · 홍길동 농가 · 현장 측정 1,620㎡
-              </strong>
-              <p className="text-[14px] whitespace-pre-line">{opinionText}</p>
-            </div>
-
-            <div className="flex flex-wrap gap-3">
-              <button
-                type="button"
-                className="design-button blue-primary"
-                onClick={() => setView("case-detail")}
-              >
-                신고 상세 보기
-              </button>
-              <button
-                type="button"
-                className="design-button border border-[var(--krds-border)] bg-[var(--krds-bg)]"
-                onClick={() => setView("dashboard")}
-              >
-                대시보드로 돌아가기
-              </button>
             </div>
           </>
         )}
