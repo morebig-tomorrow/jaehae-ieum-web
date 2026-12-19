@@ -9,10 +9,11 @@ import { getDemoReport } from "@/app/lib/report-page";
 import { ActionButton } from "@/app/ui/buttons";
 import { Checkpoints } from "@/app/ui/checkpoints";
 import { DesignHeader, FarmerNav } from "@/app/ui/design-shell";
-import { ReportSteps } from "@/app/ui/report-steps";
-import { EvidenceGrid, photoLabels } from "@/app/ui/evidence-grid";
 import { EvidenceForm } from "@/app/ui/evidence-form";
+import { EvidenceGrid, photoLabels } from "@/app/ui/evidence-grid";
+import { FigmaIcon } from "@/app/ui/figma-icon";
 import { Badge, Notice, Skeleton } from "@/app/ui/parts";
+import { ReportSteps } from "@/app/ui/report-steps";
 import { ReviewResultView } from "@/app/ui/review-result";
 import { SubmitForm } from "@/app/ui/submit-form";
 import { TemporalResultView } from "@/app/ui/temporal-result";
@@ -21,116 +22,344 @@ async function ReportContent({ params }: Pick<PageProps<"/reports/[id]">, "param
   const { id } = await params;
   const { report, initialObservation, latestReview, missingFields } = await getDemoReport(id);
   const draft = report.status === "DRAFT";
-  const disaster = (await api.disasters()).find(({ id }) => id === report.disasterEventId);
-  if (!draft) return (
-    <>
-      <DesignHeader back="/farmer" title="내 신고 내역" />
-      <main className="farmer-width farmer-main">
-        <div>
-          <h1 className="screen-title">{[report.region, report.cropType].filter(Boolean).join(" ") || "내 신고 내역"}</h1>
-          <p className="support-text">{report.reportNumber} · {report.cropType || "작물 미입력"} · {disaster ? disasterLabel(disaster.disasterType) : STATUS_LABEL[report.status]}</p>
+  const disaster = (await api.disasters()).find(({ id: did }) => did === report.disasterEventId);
+
+  if (!draft) {
+    const farmTitle =
+      report.region && report.cropType
+        ? `${report.region} ${report.cropType.includes("감귤") ? "감귤밭" : report.cropType}`
+        : [report.region, report.cropType].filter(Boolean).join(" ") || "신고 상세";
+
+    const timeline = await api.timeline(report.id);
+    const latestArea =
+      timeline.entries
+        .toReversed()
+        .find(({ observation }) => observation.estimatedDamageAreaM2 != null)
+        ?.observation.estimatedDamageAreaM2 ?? report.initialDamageAreaM2;
+    const pct =
+      report.cultivationAreaM2 && latestArea
+        ? Math.min(100, Math.round((latestArea / report.cultivationAreaM2) * 100))
+        : null;
+
+    return (
+      <>
+        <DesignHeader back="/reports" title="신고 상세" borderless farmerNavActive="reports" />
+        <div className="farmer-home-surface">
+          <main className="farmer-width farmer-responsive-width farmer-main farmer-responsive-main">
+            <div className="farmer-detail-grid space-y-4 lg:space-y-0">
+              {/* Left summary card (Figma 134:420 left & 88:697 top) */}
+              <section className="farmer-page-card farmer-card-mobile-plain">
+                <div>
+                  {report.reportNumber && (
+                    <p className="text-[13px] font-medium text-[var(--muted)]">
+                      신고번호 {report.reportNumber}
+                    </p>
+                  )}
+                  <h1 className="screen-title mt-0.5">{farmTitle}</h1>
+                  <p className="support-text">
+                    {[
+                      report.cropType || "작물 미입력",
+                      disaster ? `${disasterLabel(disaster.disasterType)} 피해` : STATUS_LABEL[report.status],
+                    ].join(" · ")}
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap gap-2">
+                  <span className="day-pill day-pill-amber">
+                    <FigmaIcon name="icon-clock-amber" size={15} />
+                    자료 검토 대기
+                  </span>
+                  <span className="day-pill day-pill-neutral">
+                    <FigmaIcon name="icon-calendar-muted" size={15} />
+                    {report.status === "SUBMITTED" ? "조사 배정 대기" : STATUS_LABEL[report.status]}
+                  </span>
+                </div>
+
+                {pct != null && latestArea != null && (
+                  <div className="damage-meter">
+                    <div className="damage-meter-head">
+                      <span className="damage-meter-label">
+                        {report.initialDamageAreaM2 != null && report.initialDamageAreaM2 !== latestArea
+                          ? `최초 ${formatArea(report.initialDamageAreaM2)} → 현재 ${formatArea(latestArea)}`
+                          : `전체 ${formatArea(report.cultivationAreaM2)} 대비 추정 피해`}
+                      </span>
+                      <span className="damage-meter-value">{pct}%</span>
+                    </div>
+                    <div className="damage-meter-track">
+                      <div className="damage-meter-fill" style={{ width: `${Math.max(4, pct)}%` }} />
+                    </div>
+                  </div>
+                )}
+
+                <div className="farmer-pc-only flex flex-col gap-2.5 pt-1">
+                  <Link
+                    href={`/reports/${report.id}/observations/new`}
+                    className="design-button primary"
+                  >
+                    추가 피해 기록하기
+                  </Link>
+                  <Link href="/schedule" className="design-button full">
+                    관찰 일정 확인
+                  </Link>
+                </div>
+              </section>
+
+              {/* Right timeline card (Figma 134:420 right & 88:697 list) */}
+              <section className="farmer-page-card farmer-card-mobile-plain">
+                <ReportTimeline reportId={report.id} timeline={timeline} />
+              </section>
+            </div>
+          </main>
         </div>
-        <ReportTimeline reportId={report.id} />
-      </main>
-      <FarmerNav active="reports" />
-    </>
-  );
+        <FarmerNav active="reports" />
+      </>
+    );
+  }
+
   await io();
+  const draftPct =
+    report.cultivationAreaM2 && report.initialDamageAreaM2
+      ? Math.min(100, Math.round((report.initialDamageAreaM2 / report.cultivationAreaM2) * 100))
+      : null;
 
   return (
     <>
-      <DesignHeader outcome title="신고 내용 확인" />
-      <main className="farmer-width farmer-main form-main">
-        <ReportSteps step={2} />
-        <h1 className="screen-title">이 내용으로 신고할까요?</h1>
-        <p className="support-text">제출 전 농지, 날짜, 추정 면적을 확인하세요.</p>
-        <div className="report-summary">
-          <dl>
-            <div>
-              <dt>농지 · 작물</dt>
-              <dd>{[report.location ?? report.region, report.cropType].filter(Boolean).join(" · ") || "미입력"}</dd>
-            </div>
-            <div>
-              <dt>피해 유형 · 날짜</dt>
-              <dd>{disaster ? `${disasterLabel(disaster.disasterType)} · ${formatShortDate(disaster.occurredAt)}` : "미확인"}</dd>
-            </div>
-            <div>
-              <dt>농민 추정 피해 면적</dt>
-              <dd>{formatArea(report.initialDamageAreaM2)}</dd>
-            </div>
-            <div>
-              <dt>첨부 사진</dt>
-              <dd>{initialObservation.evidences.length}장</dd>
-            </div>
-          </dl>
-        </div>
-        {missingFields.length > 0 && <Notice>제출 전 {missingFields.map((field) => FIELD_LABEL[field] ?? field).join(", ")} 항목을 입력해 주세요.</Notice>}
-        <p className="demo-notice">시연 접수이며 행정기관으로 전송되지 않아요.</p>
-        <SubmitForm action={submitReport.bind(null, report.id)} requireReason={initialObservation.evidences.length === 0} />
-        <Link href={`/reports/${report.id}/edit`} className="design-button full">피해 정보 수정하기</Link>
-        <details className="history-details">
-          <summary>사진과 AI 검토 보기</summary>
-          <div className="mt-3 space-y-4">
-            <EvidenceGrid evidences={initialObservation.evidences} />
-            {latestReview && <ReviewResultView analysis={latestReview} labels={photoLabels([{ evidences: initialObservation.evidences }])} />}
-            <ActionButton action={reviewReport.bind(null, report.id)} label="AI 검토 요청" pendingLabel="검토하는 중입니다" variant="secondary" />
-            <EvidenceForm action={addEvidence.bind(null, report.id)} idempotencyKey={crypto.randomUUID()} />
+      <DesignHeader back="/reports/new" title="신고 내용 확인" borderless farmerNavActive="reports" />
+      <div className="farmer-home-surface">
+        <main className="farmer-width farmer-responsive-width farmer-main farmer-responsive-main form-main">
+          <ReportSteps step={3} />
+
+          <div className="farmer-two-col space-y-5 lg:space-y-0">
+            {/* Left card: AI 사진 사전검토 (Figma 134:329 left & 88:384) */}
+            <section className="farmer-page-card">
+              <div>
+                <h2 className="screen-title text-[24px]">
+                  {latestReview ? "AI 사진 사전검토" : "첨부 사진 확인"}
+                </h2>
+                <p className="support-text">사진에서 보이는 내용과 추가로 보완할 점을 확인하세요.</p>
+              </div>
+
+              {latestReview && (
+                <ReviewResultView
+                  analysis={latestReview}
+                  labels={photoLabels([{ evidences: initialObservation.evidences }])}
+                />
+              )}
+
+              <EvidenceGrid evidences={initialObservation.evidences} />
+
+              <details className="history-details">
+                <summary>사진 추가 또는 AI 다시 검토하기</summary>
+                <div className="mt-3 space-y-4">
+                  <ActionButton
+                    action={reviewReport.bind(null, report.id)}
+                    label="AI 사진 다시 확인하기"
+                    pendingLabel="AI가 사진을 검토하는 중입니다"
+                    variant="secondary"
+                  />
+                  <EvidenceForm
+                    action={addEvidence.bind(null, report.id)}
+                    idempotencyKey={crypto.randomUUID()}
+                  />
+                </div>
+              </details>
+            </section>
+
+            {/* Right card: 제출 확인 (Figma 134:329 right & 88:491) */}
+            <section className="farmer-page-card">
+              <div>
+                <h1 className="screen-title text-[24px]">이 내용으로 신고할까요?</h1>
+                <p className="support-text">제출하면 최초 신고 정보가 보존돼요.</p>
+              </div>
+
+              <div className="report-summary">
+                <dl>
+                  <div>
+                    <dt>신고인</dt>
+                    <dd>홍길동 (시연 농가)</dd>
+                  </div>
+                  <div>
+                    <dt>농지 · 작물</dt>
+                    <dd>
+                      {[report.region ?? report.location, report.cropType]
+                        .filter(Boolean)
+                        .join(" · ") || "미입력"}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>피해 발생</dt>
+                    <dd>
+                      {disaster
+                        ? `${formatShortDate(disaster.occurredAt)} · ${disasterLabel(disaster.disasterType)}`
+                        : "미확인"}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>전체 경작 면적</dt>
+                    <dd>{formatArea(report.cultivationAreaM2)}</dd>
+                  </div>
+                  <div>
+                    <dt>추정 피해 면적</dt>
+                    <dd>
+                      {formatArea(report.initialDamageAreaM2)}
+                      {draftPct != null ? ` (약 ${draftPct}%)` : ""}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>첨부 사진</dt>
+                    <dd>{initialObservation.evidences.length}장</dd>
+                  </div>
+                </dl>
+              </div>
+
+              {missingFields.length > 0 && (
+                <Notice>
+                  제출 전 {missingFields.map((field) => FIELD_LABEL[field] ?? field).join(", ")}{" "}
+                  항목을 입력해 주세요.
+                </Notice>
+              )}
+
+              <p className="demo-notice">시연 접수 · 실제 행정기관으로 전송되지 않아요.</p>
+
+              <SubmitForm
+                action={submitReport.bind(null, report.id)}
+                requireReason={initialObservation.evidences.length === 0}
+              />
+              <Link href={`/reports/${report.id}/edit`} className="design-button ghost">
+                피해 정보 수정하기
+              </Link>
+            </section>
           </div>
-        </details>
-      </main>
+        </main>
+      </div>
     </>
   );
 }
 
-async function ReportTimeline({ reportId }: { reportId: number }) {
-  const timeline = await api.timeline(reportId);
+function ReportTimeline({
+  reportId,
+  timeline,
+}: {
+  reportId: number;
+  timeline: Awaited<ReturnType<typeof api.timeline>>;
+}) {
   let followUpNumber = 0;
   const entries = timeline.entries.map((entry) => ({
     ...entry,
-    title: entry.observation.observationType === "INITIAL" ? "최초 신고" : `추가 기록 ${++followUpNumber}`,
+    title: entry.observation.observationType === "INITIAL" ? "최초 신고" : "추가 기록",
+    seq: entry.observation.observationType === "INITIAL" ? 0 : ++followUpNumber,
   }));
-  const labels = photoLabels(entries.map(({ title, observation }) => ({ prefix: title, evidences: observation.evidences })));
+  const labels = photoLabels(
+    entries.map(({ title, observation }) => ({ prefix: title, evidences: observation.evidences })),
+  );
+
   return (
     <>
+      <h2 className="section-heading">날짜별 피해 기록</h2>
       <ol className="history-list" aria-label="피해 기록 타임라인">
-        {entries.toReversed().map(({ observation, analyses, title }) => {
+        {entries.toReversed().map(({ observation, analyses, title }, idx) => {
           const comparison = analyses.filter(({ agentType }) => agentType === "TEMPORAL").at(-1);
           const review = analyses.filter(({ agentType }) => agentType === "REVIEW").at(-1);
+          const isLatest = idx === 0;
+          const thumbSrc = observation.evidences[0]?.url ?? "/figma/citrus-stone.png";
+
           return (
-            <li key={observation.id} className="history-card">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="day-pill">{formatShortDate(observation.observedAt)}</span>
-                {observation.afterDeadline && <Badge tone="amber">신고 기한 이후</Badge>}
+            <li key={observation.id} className={isLatest ? "history-card latest" : "history-card"}>
+              <div className="history-card-row">
+                <span
+                  aria-hidden="true"
+                  className={isLatest ? "timeline-dot latest" : "timeline-dot"}
+                />
+                <span className="report-thumb">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={thumbSrc} alt="" />
+                </span>
+                <div className="min-w-0 flex-1 space-y-0.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <h2>
+                      {formatShortDate(observation.observedAt)} · {title}
+                    </h2>
+                    {observation.afterDeadline && <Badge tone="amber">신고 기한 이후</Badge>}
+                  </div>
+                  <p className="truncate text-[13px] text-[var(--muted)]">
+                    {observation.symptoms.length
+                      ? observation.symptoms.join(" · ")
+                      : observation.description || title}
+                  </p>
+                  <p
+                    className={
+                      isLatest
+                        ? "text-[12px] font-semibold text-[var(--active)]"
+                        : "text-[12px] text-[var(--muted)]"
+                    }
+                  >
+                    농민 추정 {formatArea(observation.estimatedDamageAreaM2)} · 사진{" "}
+                    {observation.evidences.length}장
+                  </p>
+                </div>
+                <FigmaIcon name="icon-chevron-muted" size={18} />
               </div>
-              <h2>{observation.description || observation.symptoms.join(" · ") || title}</h2>
-              <p className="support-text">{title} · 사진 {observation.evidences.length}장</p>
-              <p className="font-bold">내가 추정한 면적 {formatArea(observation.estimatedDamageAreaM2)}</p>
-              {(observation.evidences.length > 0 || comparison || review) && (
-                <details className="history-details">
-                  <summary>사진과 AI 분석 보기</summary>
+
+              {(observation.evidences.length > 0 ||
+                comparison ||
+                review ||
+                observation.description) && (
+                <details className="history-details border-t border-[var(--line)] pt-2">
+                  <summary>상세 내용 · 사진과 AI 분석 보기</summary>
                   <div className="mt-3 space-y-3">
+                    {observation.description && (
+                      <p className="text-sm text-[var(--foreground)]">{observation.description}</p>
+                    )}
                     <EvidenceGrid evidences={observation.evidences} />
                     {comparison && <TemporalResultView analysis={comparison} labels={labels} />}
                     {review && <ReviewResultView analysis={review} labels={labels} />}
                   </div>
                 </details>
               )}
-              {observation.observationType === "FOLLOW_UP" && (!comparison || comparison.status === "FAILED") && (
-                <ActionButton action={analyzeObservation.bind(null, observation.id)} label="이전 기록과 비교" pendingLabel="비교하는 중입니다" variant="secondary" />
-              )}
+
+              {observation.observationType === "FOLLOW_UP" &&
+                (!comparison || comparison.status === "FAILED") && (
+                  <ActionButton
+                    action={analyzeObservation.bind(null, observation.id)}
+                    label="이전 기록과 비교"
+                    pendingLabel="비교하는 중입니다"
+                    variant="secondary"
+                  />
+                )}
             </li>
           );
         })}
       </ol>
-      <Link href={`/reports/${reportId}/observations/new`} className="design-button primary">추가 피해 기록하기</Link>
-      <details className="history-details">
-        <summary>재관찰 일정</summary>
-        <div className="mt-3"><Checkpoints reportId={reportId} checkpoints={timeline.checkpoints} /></div>
+
+      <div className="farmer-mobile-only mt-2 space-y-2.5">
+        <Link href={`/reports/${reportId}/observations/new`} className="design-button primary">
+          추가 피해 기록하기
+        </Link>
+        <Link href="/schedule" className="design-button full">
+          관찰 일정 확인
+        </Link>
+      </div>
+
+      <details className="history-details mt-1">
+        <summary>재관찰 일정 상세 ({timeline.checkpoints.length}건)</summary>
+        <div className="mt-3">
+          <Checkpoints reportId={reportId} checkpoints={timeline.checkpoints} />
+        </div>
       </details>
     </>
   );
 }
 
 export default function Page({ params }: PageProps<"/reports/[id]">) {
-  return <Suspense fallback={<main className="farmer-width farmer-main"><Skeleton /></main>}><ReportContent params={params} /></Suspense>;
+  return (
+    <Suspense
+      fallback={
+        <main className="farmer-width farmer-main">
+          <Skeleton />
+        </main>
+      }
+    >
+      <ReportContent params={params} />
+    </Suspense>
+  );
 }

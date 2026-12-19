@@ -1,0 +1,11 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="48" height="48" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Art2D">
+<path id="Vector" d="M32 7H16C12.6863 7 10 9.68629 10 13V35C10 38.3137 12.6863 41 16 41H32C35.3137 41 38 38.3137 38 35V13C38 9.68629 35.3137 7 32 7Z" fill="#F2F4F6"/>
+<path id="Vector_2" d="M32 7H16C12.6863 7 10 9.23858 10 12C10 14.7614 12.6863 17 16 17H32C35.3137 17 38 14.7614 38 12C38 9.23858 35.3137 7 32 7Z" fill="#FF6600"/>
+<path id="Vector_3" d="M38 13H10V17H38V13Z" fill="#FF6600"/>
+<path id="Vector_4" d="M30.5 22H17.5C16.6716 22 16 22.6716 16 23.5C16 24.3284 16.6716 25 17.5 25H30.5C31.3284 25 32 24.3284 32 23.5C32 22.6716 31.3284 22 30.5 22Z" fill="#4E5968"/>
+<path id="Vector_5" d="M25.5 28H17.5C16.6716 28 16 28.6716 16 29.5C16 30.3284 16.6716 31 17.5 31H25.5C26.3284 31 27 30.3284 27 29.5C27 28.6716 26.3284 28 25.5 28Z" fill="#B0B8C1"/>
+<path id="Vector_6" d="M34 42C38.4183 42 42 38.4183 42 34C42 29.5817 38.4183 26 34 26C29.5817 26 26 29.5817 26 34C26 38.4183 29.5817 42 34 42Z" fill="#18A874"/>
+<path id="Vector_7" d="M30.8 34.2L33 36.4L37.4 31.8" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" stroke="white"/>
+</g>
+</svg>

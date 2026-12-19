@@ -1,0 +1,9 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="48" height="48" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Art2D">
+<path id="Vector" d="M34 9H14C10.134 9 7 12.134 7 16V32C7 35.866 10.134 39 14 39H34C37.866 39 41 35.866 41 32V16C41 12.134 37.866 9 34 9Z" fill="#D8E7FF"/>
+<path id="Vector_2" d="M17.5 22C19.433 22 21 20.433 21 18.5C21 16.567 19.433 15 17.5 15C15.567 15 14 16.567 14 18.5C14 20.433 15.567 22 17.5 22Z" fill="#FFB114"/>
+<path id="Vector_3" d="M10 34L19.5 23.5C20.5 22.4 22.2 22.4 23.2 23.5L32 33.5H10V34Z" fill="#24A876"/>
+<path id="Vector_4" d="M24 34L30.8 26.8C31.7 25.8 33.3 25.8 34.2 26.8L40 33.5V34H24Z" fill="#13855A"/>
+<path id="Vector_5" d="M38 33H10C8.34315 33 7 34.3431 7 36C7 37.6569 8.34315 39 10 39H38C39.6569 39 41 37.6569 41 36C41 34.3431 39.6569 33 38 33Z" fill="#13855A"/>
+</g>
+</svg>

@@ -14,16 +14,44 @@ async function EditReport({ params }: Pick<PageProps<"/reports/[id]/edit">, "par
 
   return (
     <>
-      <DesignHeader back={`/reports/${report.id}`} title="새 피해 신고" />
-      <main className="farmer-width farmer-main form-main">
-        <h1 className="screen-title">피해 정보를 입력해요</h1>
-        <ReportSteps step={1} />
-        <DraftEditForm action={updateReport.bind(null, report.id)} report={report} initial={initialObservation} />
-      </main>
+      <DesignHeader
+        back={`/reports/${report.id}`}
+        title="피해 정보 수정"
+        borderless
+        farmerNavActive="reports"
+      />
+      <div className="farmer-home-surface">
+        <main className="farmer-width farmer-responsive-width farmer-main farmer-responsive-main form-main">
+          <ReportSteps step={1} />
+          <div className="mx-auto w-full max-w-[640px]">
+            <section className="farmer-page-card">
+              <div>
+                <h1 className="screen-title">피해 정보를 수정해요</h1>
+                <p className="support-text">수정한 내용은 제출 전 확인 화면에 바로 반영돼요.</p>
+              </div>
+              <DraftEditForm
+                action={updateReport.bind(null, report.id)}
+                report={report}
+                initial={initialObservation}
+              />
+            </section>
+          </div>
+        </main>
+      </div>
     </>
   );
 }
 
 export default function Page({ params }: PageProps<"/reports/[id]/edit">) {
-  return <Suspense fallback={<main className="farmer-width farmer-main"><Skeleton /></main>}><EditReport params={params} /></Suspense>;
+  return (
+    <Suspense
+      fallback={
+        <main className="farmer-width farmer-main">
+          <Skeleton />
+        </main>
+      }
+    >
+      <EditReport params={params} />
+    </Suspense>
+  );
 }
