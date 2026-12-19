@@ -24,13 +24,6 @@ export const officialNavItems = [
     activeIcon: "icon-file-blue",
   },
   {
-    key: "review",
-    label: "보완 검토",
-    target: "review-compare",
-    icon: "icon-gallery-muted",
-    activeIcon: "icon-gallery-blue",
-  },
-  {
     key: "allocation",
     label: "조사팀 배치",
     target: "allocation",
@@ -47,7 +40,7 @@ export const officialNavItems = [
 ] as const;
 
 export type OfficialNavTarget = (typeof officialNavItems)[number]["target"];
-type OfficialNavKey = (typeof officialNavItems)[number]["key"];
+export type OfficialNavKey = (typeof officialNavItems)[number]["key"];
 
 export function OfficialSidebar({
   activeNav,
@@ -69,32 +62,43 @@ export function OfficialSidebar({
           const className = isActive ? "official-nav-item active" : "official-nav-item";
           const content = (
             <>
-              <FigmaIcon name={isActive ? item.activeIcon : item.icon} size={20} />
+              <FigmaIcon name={isActive ? item.activeIcon : item.icon} size={18} />
               <span>{item.label}</span>
             </>
           );
           return onNavigate ? (
-            <button key={item.key} type="button" onClick={() => onNavigate(item.target)} className={className} aria-current={isActive ? "page" : undefined}>
+            <button
+              key={item.key}
+              type="button"
+              onClick={() => onNavigate(item.target)}
+              className={className}
+              aria-current={isActive ? "page" : undefined}
+            >
               {content}
             </button>
           ) : (
-            <Link key={item.key} href={`/official?view=${item.target}`} className={className} aria-current={isActive ? "page" : undefined}>
+            <Link
+              key={item.key}
+              href={`/official?view=${item.target}`}
+              className={className}
+              aria-current={isActive ? "page" : undefined}
+            >
               {content}
             </Link>
           );
         })}
       </nav>
 
-      <div className="mt-auto hidden pt-6 md:flex md:flex-col md:gap-2">
+      <div className="mt-auto hidden pt-6 md:flex md:flex-col md:gap-1.5">
         <Link
           href="/inspector"
           className="official-nav-item text-[13px] text-[var(--krds-muted)]"
         >
-          <FigmaIcon name="icon-pin-slate" size={18} />
+          <FigmaIcon name="icon-pin-slate" size={16} />
           현장조사 모바일 보기
         </Link>
         <Link href="/" className="official-nav-item text-[13px] text-[var(--krds-muted)]">
-          <FigmaIcon name="icon-arrow-left" size={18} />
+          <FigmaIcon name="icon-arrow-left" size={16} />
           역할 선택으로 이동
         </Link>
       </div>

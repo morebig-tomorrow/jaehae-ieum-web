@@ -1489,10 +1489,14 @@
 .official-sidebar {
   background: var(--krds-sidebar);
   border-right: 1px solid var(--krds-border);
-  padding: 20px 16px;
+  padding: 20px 16px 16px;
   display: flex;
   flex-direction: column;
   gap: 6px;
+  position: sticky;
+  top: 0;
+  height: 100dvh;
+  overflow-y: auto;
 }
 .official-sidebar-brand {
   display: flex;
@@ -1785,6 +1789,9 @@
     grid-template-columns: 1fr;
   }
   .official-sidebar {
+    position: static;
+    height: auto;
+    overflow-y: visible;
     border-right: 0;
     border-bottom: 1px solid var(--krds-border);
     padding: 14px 16px;

@@ -314,3 +314,33 @@ export type Allocation = {
   assignments: AllocationVisit[];
   unassignedReportIds: number[];
 };
+
+export type FruitCountRecord = {
+  id: number;
+  reportId: number;
+  damageItemNo: number | null;
+  zoneNo: number;
+  treeNo: number;
+  growthStage: string | null;
+  frontEvidenceId: number;
+  backEvidenceId: number;
+  groundEvidenceId: number;
+  status: "COMPLETED" | "FAILED" | "PENDING";
+  nextAction: string | null;
+  suggestion: {
+    fallen_count?: number | null;
+    attached_count?: number | null;
+    fallen_rate_percent?: number | null;
+    confidence?: string | null;
+    notes?: string | null;
+  } | null;
+  source: string | null;
+  errorMessage: string | null;
+  confirmed: {
+    fallenCount: number;
+    attachedCount: number;
+    fallenRate: number | null;
+    confirmedAt: string;
+  } | null;
+  createdAt: string;
+};

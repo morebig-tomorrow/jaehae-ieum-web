@@ -1,7 +1,9 @@
 import "server-only";
 
+import type { FarmerProfile } from "./farmer-profile";
 import type {
   Allocation,
+  FruitCountRecord,
   Supplement,
   Team,
   Analysis,
@@ -77,6 +79,7 @@ export const api = {
   reviewSupplement: (id: number, reviewStatus: Exclude<Supplement["reviewStatus"], "PENDING">) =>
     request<Supplement>(`/supplements/${id}`, json("PATCH", { reviewStatus })),
   inspectionPlan: (reportId: number) => request<InspectionPlan>(`/reports/${reportId}/inspection-plan`),
+  fruitCounts: (reportId: number) => request<FruitCountRecord[]>(`/reports/${reportId}/fruit-counts`),
   startInspection: (reportId: number) =>
     request<void>(`/reports/${reportId}/inspections/start`, json("POST")),
   countFruit: (reportId: number, body: Pick<FruitCount, "zoneNo" | "treeNo" | "damageItemNo" | "frontEvidenceId" | "backEvidenceId" | "groundEvidenceId">) =>
@@ -95,6 +98,17 @@ export const api = {
 
   myReports: (farmerId: string) =>
     request<Report[]>(`/farmers/${encodeURIComponent(farmerId)}/reports`),
+  farmerProfile: (farmerId: string) =>
+    request<FarmerProfile>(`/farmers/${encodeURIComponent(farmerId)}/profile`),
+  saveFarmerProfile: (farmerId: string, profile: FarmerProfile) =>
+    request<FarmerProfile>(`/farmers/${encodeURIComponent(farmerId)}/profile`, json("PUT", profile)),
+  renameFarmland: (farmerId: string, parcelId: string, name: string) =>
+    request<FarmerProfile>(
+      `/farmers/${encodeURIComponent(farmerId)}/profile/farmlands/${encodeURIComponent(parcelId)}`,
+      json("PATCH", { name }),
+    ),
+  deleteFarmerProfile: (farmerId: string) =>
+    request<void>(`/farmers/${encodeURIComponent(farmerId)}/profile`, json("DELETE")),
   report: (id: number) => request<ReportDetail>(`/reports/${id}`),
   timeline: (id: number) => request<Timeline>(`/reports/${id}/timeline`),
 

@@ -502,6 +502,26 @@ export async function confirmAllocation(id: number): Promise<{ allocation?: Allo
   }
 }
 
+/** 관리자 화면(공무원 PC): 미확정 배치안을 생성(필요 시)하고 즉시 승인 확정한다. */
+export async function approveAllocation(
+  existingId?: number,
+): Promise<{ allocation?: Allocation; error?: string }> {
+  try {
+    let targetId = existingId;
+    if (targetId == null) {
+      const proposed = await api.proposeAllocation(crypto.randomUUID());
+      targetId = proposed.id;
+      if (proposed.status === "CONFIRMED") {
+        return { allocation: proposed };
+      }
+    }
+    const confirmed = await api.confirmAllocation(targetId);
+    return { allocation: confirmed };
+  } catch (error) {
+    return { error: failure(error)?.error };
+  }
+}
+
 /** 농민 온보딩: 입력한 농가 정보를 쿠키에 저장하고 농민 홈(또는 요청 경로)으로 이동한다. */
 export async function saveFarmerProfile(_prev: FormState, formData: FormData): Promise<FormState> {
   const raw = text(formData, "profileJson");
@@ -521,7 +541,7 @@ export async function saveFarmerProfile(_prev: FormState, formData: FormData): P
   redirect(nextPath);
 }
 
-/** 홈의 내 시설 카드에서 농지 이름을 바꾼다. 저장된 농가 정보(쿠키) 안의 이름만 고친다. */
+/** 홈의 내 시설 카드에서 농지 이름을 바꾼다. 백엔드 DB와 로컬 쿠키를 함께 갱신한다. */
 export async function renameFarmerParcel(
   parcelId: string,
   rawName: string,
@@ -534,10 +554,15 @@ export async function renameFarmerParcel(
   if (!profile.parcels.some((parcel) => parcel.id === parcelId)) {
     return { error: "이름을 바꿀 농지를 찾지 못했어요." };
   }
-  await setFarmerProfileCookie({
-    ...profile,
-    parcels: profile.parcels.map((parcel) => (parcel.id === parcelId ? { ...parcel, name } : parcel)),
-  });
+  try {
+    const updated = await api.renameFarmland(DEMO_FARMER_ID, parcelId, name);
+    await setFarmerProfileCookie(updated);
+  } catch {
+    await setFarmerProfileCookie({
+      ...profile,
+      parcels: profile.parcels.map((parcel) => (parcel.id === parcelId ? { ...parcel, name } : parcel)),
+    });
+  }
   revalidatePath("/farmer");
   revalidatePath("/reports/new");
   return {};
