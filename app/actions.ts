@@ -132,7 +132,7 @@ export async function submitReport(reportId: number, _prev: FormState, formData:
     return failure(error, formData);
   }
   revalidatePath("/", "layout");
-  return undefined;
+  redirect(`/reports/${reportId}/receipt`);
 }
 
 export async function addObservation(reportId: number, _prev: FormState, formData: FormData): Promise<FormState> {
@@ -164,7 +164,7 @@ export async function addObservation(reportId: number, _prev: FormState, formDat
     // 결과는 타임라인에 FAILED로 남는다.
   }
   revalidatePath("/", "layout");
-  redirect(`/reports/${reportId}`);
+  redirect(`/reports/${reportId}/observations/${observationId}/saved`);
 }
 
 export async function analyzeObservation(observationId: number): Promise<FormState> {
@@ -212,6 +212,7 @@ export async function updateReport(reportId: number, _prev: FormState, formData:
   } catch (error) {
     return failure(error, formData);
   }
+  await tryReview(reportId);
   revalidatePath("/", "layout");
-  return undefined;
+  redirect(`/reports/${reportId}`);
 }

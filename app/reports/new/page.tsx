@@ -1,9 +1,10 @@
 import { io } from "next/cache";
-import Link from "next/link";
 import { Suspense } from "react";
 import { api } from "@/app/lib/api";
 import { toLocalInput } from "@/app/lib/format";
-import { Notice, Section, Skeleton } from "@/app/ui/parts";
+import { Notice, Skeleton } from "@/app/ui/parts";
+import { DemoNotice, DesignHeader } from "@/app/ui/design-shell";
+import { ReportSteps } from "@/app/ui/report-steps";
 import { ReportForm } from "@/app/ui/report-form";
 
 async function NewReport() {
@@ -16,9 +17,16 @@ async function NewReport() {
 export default function Page() {
   return (
     <>
-      <Link href="/" className="text-sm font-semibold text-emerald-800 underline">내 신고 목록</Link>
-      <h1 className="text-3xl font-bold">새 피해 신고</h1>
-      <Section title="최초 피해 기록"><Suspense fallback={<Skeleton />}><NewReport /></Suspense></Section>
+      <DesignHeader back="/farmer" title="새 피해 신고" />
+      <main className="farmer-width farmer-main form-main">
+        <div>
+          <h1 className="screen-title">피해 정보를 입력해요</h1>
+          <p className="support-text">예시 값을 참고해 신고 절차를 살펴보세요.</p>
+        </div>
+        <ReportSteps step={1} />
+        <Suspense fallback={<Skeleton />}><NewReport /></Suspense>
+        <DemoNotice />
+      </main>
     </>
   );
 }

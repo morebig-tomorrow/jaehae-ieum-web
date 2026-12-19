@@ -11,7 +11,7 @@ function SmallButton({ children }: { children: React.ReactNode }) {
     <button
       type="submit"
       disabled={pending}
-      className="rounded-lg bg-white/15 px-2.5 py-1 text-xs font-semibold text-white hover:bg-white/25 disabled:opacity-50"
+      className="design-button px-3 text-sm"
     >
       {children}
     </button>
