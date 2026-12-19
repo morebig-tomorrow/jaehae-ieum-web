@@ -15,7 +15,7 @@ async function CameraGuideContent({
 
   return (
     <>
-      <DesignHeader back={safeReturnTo} title="AI 촬영 가이드 · 즉시 분석" farmerNavActive="reports" />
+      <DesignHeader back={safeReturnTo} title="AI 촬영 가이드" farmerNavActive="reports" />
       <div className="farmer-home-surface">
         <main className="farmer-width farmer-responsive-width farmer-main farmer-responsive-main">
           <RealtimeCameraGuide returnTo={safeReturnTo} />
@@ -36,7 +36,7 @@ export default function Page({
     <Suspense
       fallback={
         <>
-          <DesignHeader back="/reports/new" title="AI 촬영 가이드 · 즉시 분석" farmerNavActive="reports" />
+          <DesignHeader back="/reports/new" title="AI 촬영 가이드" farmerNavActive="reports" />
           <div className="farmer-home-surface">
             <main className="farmer-width farmer-responsive-width farmer-main farmer-responsive-main">
               <Skeleton />

@@ -134,11 +134,6 @@ function AiProgressStage({ preset }: { preset: AiProgressPreset }) {
   }, [config.intervalMs, config.steps.length]);
 
   const current = config.steps[stepIndex] ?? config.steps[0];
-  const progressPct =
-    config.steps.length === 1
-      ? 72
-      : Math.min(92, Math.round(((stepIndex + 1) / config.steps.length) * 86 + 6));
-
   return (
     <div
       className={`ai-progress-overlay ${config.tone === "official" ? "official" : ""}`}
@@ -148,25 +143,21 @@ function AiProgressStage({ preset }: { preset: AiProgressPreset }) {
     >
       <div className="ai-progress-card">
         <div className="ai-progress-hero" aria-hidden="true">
-          <span className="ai-progress-halo" />
+          <span className="ai-progress-ring" />
           <div className="ai-progress-icon-box">
-            <FigmaIcon name={config.icon} size={46} />
-            {config.scanBeam && <span className="ai-progress-scan-beam" />}
+            {config.icon === "2d-ai-scan" ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src="/icons/ai-sparkle-3d.svg" alt="" width={60} height={60} />
+            ) : (
+              <FigmaIcon name={config.icon} size={40} />
+            )}
           </div>
         </div>
 
-        <span className="ai-progress-badge">
-          <span className="ai-progress-dot" aria-hidden="true" />
-          {config.badge}
-        </span>
-
         <div key={stepIndex} className="ai-progress-copy">
+          <p className="ai-progress-badge">{config.badge}</p>
           <h2 className="ai-progress-title">{current.title}</h2>
           <p className="ai-progress-sub">{current.sub}</p>
-        </div>
-
-        <div className="ai-progress-bar" aria-hidden="true">
-          <div className="ai-progress-bar-fill" style={{ width: `${progressPct}%` }} />
         </div>
 
         {config.steps.length > 1 && (
@@ -182,7 +173,7 @@ function AiProgressStage({ preset }: { preset: AiProgressPreset }) {
                         <path
                           d="M3.5 8.2L6.6 11.3L12.5 5.2"
                           stroke="currentColor"
-                          strokeWidth="2.2"
+                          strokeWidth="2.4"
                           strokeLinecap="round"
                           strokeLinejoin="round"
                         />
@@ -194,7 +185,7 @@ function AiProgressStage({ preset }: { preset: AiProgressPreset }) {
                     )}
                   </span>
                   <span className="ai-progress-step-label">{step.label}</span>
-                  <span className="ai-progress-step-state">
+                  <span className="sr-only">
                     {state === "done" ? "완료" : state === "active" ? "진행 중" : "대기"}
                   </span>
                 </li>
@@ -202,9 +193,9 @@ function AiProgressStage({ preset }: { preset: AiProgressPreset }) {
             })}
           </ol>
         )}
-
-        <p className="ai-progress-footnote">{config.footnote}</p>
       </div>
+
+      <p className="ai-progress-footnote">{config.footnote}</p>
     </div>
   );
 }

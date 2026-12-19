@@ -9,10 +9,15 @@ import { FigmaIcon } from "../ui/figma-icon";
 export type SelectedPhoto = { file: File; revision: string; subject: GuidedPhotoSubject };
 
 export function CameraGuideView({
+  hideHeading = false,
+  index,
   subject,
   disabled,
   onPhoto,
 }: {
+  /** 화면 제목이 촬영 대상을 이미 말할 때 카드 안 제목·안내를 숨긴다 */
+  hideHeading?: boolean;
+  index?: number;
   subject: GuidedPhotoSubject;
   disabled: boolean;
   onPhoto: (photo: SelectedPhoto | null) => void;
@@ -66,15 +71,28 @@ export function CameraGuideView({
   return (
     <article
       aria-label={label}
-      className="flex min-w-0 flex-col gap-2.5 rounded-xl border border-[#dee2e6] bg-white p-[13px]"
+      className={`flex min-w-0 flex-col gap-3 ${
+        hideHeading ? "" : "rounded-2xl border border-[var(--line)] bg-white p-4"
+      }`}
     >
-      <div className="grid gap-2">
-        <div className="flex items-center justify-between gap-2">
-          <h3 className="text-[17px] font-bold text-[#20252b]">{label}</h3>
+      {hideHeading ? null : (
+        <div className="flex items-start gap-3">
+          {index != null && (
+            <span
+              aria-hidden="true"
+              className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[13px] font-bold ${
+                preview ? "bg-[var(--accent)] text-white" : "bg-[var(--fill)] text-[var(--muted)]"
+              }`}
+            >
+              {index}
+            </span>
+          )}
+          <div className="min-w-0 flex-1">
+            <h3 className="text-[17px] font-bold text-[var(--foreground)]">{label}</h3>
+            <p className="mt-0.5 text-[14px] leading-snug text-[var(--muted)]">{PHOTO_CHECK_GUIDE[subject]}</p>
+          </div>
         </div>
-        <p className="text-[13px] font-bold text-[#4d5661]">{preview ? "사진 선택됨" : "사진 대기"}</p>
-        <p className="text-[14px] leading-snug text-[#4d5661]">{PHOTO_CHECK_GUIDE[subject]}</p>
-      </div>
+      )}
 
       <input
         ref={inputRef}
@@ -99,21 +117,38 @@ export function CameraGuideView({
               className="photo-check-remove"
               title="사진 빼기"
             >
-              <FigmaIcon name="remove" size={16} />
+              <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round">
+                <path d="M6 6l12 12M18 6L6 18" />
+              </svg>
             </button>
           )}
-
         </div>
       ) : (
-        <button
-          type="button"
-          disabled={disabled}
-          onClick={() => openPicker(false)}
-          className="photo-check-empty"
-          aria-label={`${label} 사진 올리기`}
-        >
-          사진 올리기
-        </button>
+        <div className="grid gap-2">
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={() => openPicker(true)}
+            aria-label={`${label} 사진 찍기`}
+            className="flex h-14 w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[var(--foreground)] text-[16px] font-bold text-white transition hover:opacity-90 disabled:cursor-wait disabled:opacity-55"
+          >
+            <svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M4 8h3l2-3h6l2 3h3a1 1 0 011 1v9a1 1 0 01-1 1H4a1 1 0 01-1-1V9a1 1 0 011-1z" />
+              <circle cx="12" cy="13" r="3.5" />
+            </svg>
+            사진 찍기
+          </button>
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={() => openPicker(false)}
+            aria-label={`${label} 앨범에서 고르기`}
+            className="flex h-14 w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[var(--fill)] text-[16px] font-bold text-[var(--foreground-2)] transition hover:bg-[var(--fill-soft)] disabled:cursor-wait disabled:opacity-55"
+          >
+            <FigmaIcon name="icon-gallery-muted" size={22} />
+            앨범에서 고르기
+          </button>
+        </div>
       )}
 
       {fileError && (
@@ -122,25 +157,26 @@ export function CameraGuideView({
         </p>
       )}
 
-      {/* Figma 240:382 / 250:1552 보조 액션 버튼 */}
-      <div className="mt-auto grid grid-cols-2 gap-2">
-        <button
-          type="button"
-          disabled={disabled}
-          className="photo-slot-btn"
-          onClick={() => openPicker(true)}
-        >
-          {preview ? "다시 촬영" : "촬영하기"}
-        </button>
-        <button
-          type="button"
-          disabled={disabled}
-          className="photo-slot-btn"
-          onClick={() => openPicker(false)}
-        >
-          {preview ? "사진 교체" : "앨범 선택"}
-        </button>
-      </div>
+      {preview && (
+        <div className="mt-auto grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            disabled={disabled}
+            className="flex h-12 cursor-pointer items-center justify-center rounded-xl bg-[var(--fill)] text-[15px] font-bold text-[var(--foreground-2)] transition hover:bg-[var(--fill-soft)] disabled:cursor-wait disabled:opacity-55"
+            onClick={() => openPicker(true)}
+          >
+            다시 찍기
+          </button>
+          <button
+            type="button"
+            disabled={disabled}
+            className="flex h-12 cursor-pointer items-center justify-center rounded-xl bg-[var(--fill)] text-[15px] font-bold text-[var(--foreground-2)] transition hover:bg-[var(--fill-soft)] disabled:cursor-wait disabled:opacity-55"
+            onClick={() => openPicker(false)}
+          >
+            앨범에서 바꾸기
+          </button>
+        </div>
+      )}
     </article>
   );
 }

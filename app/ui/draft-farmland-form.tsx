@@ -20,6 +20,7 @@ export function DraftFarmlandForm({
   return (
     <form action={formAction} className="space-y-3">
       <FormAiProgress preset="draft-update" />
+      <h2 className="text-[15px] font-bold text-[var(--foreground)]">피해가 생긴 곳 선택</h2>
       <FarmlandPicker
         directory={directory}
         selectedId={selectedId}
