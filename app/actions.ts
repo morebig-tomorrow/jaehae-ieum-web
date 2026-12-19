@@ -541,7 +541,7 @@ export async function saveFarmerProfile(_prev: FormState, formData: FormData): P
   redirect(nextPath);
 }
 
-/** 홈의 내 시설 카드에서 농지 이름을 바꾼다. 저장된 농가 정보(쿠키) 안의 이름만 고친다. */
+/** 홈의 내 시설 카드에서 농지 이름을 바꾼다. 백엔드 DB와 로컬 쿠키를 함께 갱신한다. */
 export async function renameFarmerParcel(
   parcelId: string,
   rawName: string,
@@ -554,10 +554,15 @@ export async function renameFarmerParcel(
   if (!profile.parcels.some((parcel) => parcel.id === parcelId)) {
     return { error: "이름을 바꿀 농지를 찾지 못했어요." };
   }
-  await setFarmerProfileCookie({
-    ...profile,
-    parcels: profile.parcels.map((parcel) => (parcel.id === parcelId ? { ...parcel, name } : parcel)),
-  });
+  try {
+    const updated = await api.renameFarmland(DEMO_FARMER_ID, parcelId, name);
+    await setFarmerProfileCookie(updated);
+  } catch {
+    await setFarmerProfileCookie({
+      ...profile,
+      parcels: profile.parcels.map((parcel) => (parcel.id === parcelId ? { ...parcel, name } : parcel)),
+    });
+  }
   revalidatePath("/farmer");
   revalidatePath("/reports/new");
   return {};

@@ -1,5 +1,6 @@
 import "server-only";
 
+import type { FarmerProfile } from "./farmer-profile";
 import type {
   Allocation,
   FruitCountRecord,
@@ -97,6 +98,17 @@ export const api = {
 
   myReports: (farmerId: string) =>
     request<Report[]>(`/farmers/${encodeURIComponent(farmerId)}/reports`),
+  farmerProfile: (farmerId: string) =>
+    request<FarmerProfile>(`/farmers/${encodeURIComponent(farmerId)}/profile`),
+  saveFarmerProfile: (farmerId: string, profile: FarmerProfile) =>
+    request<FarmerProfile>(`/farmers/${encodeURIComponent(farmerId)}/profile`, json("PUT", profile)),
+  renameFarmland: (farmerId: string, parcelId: string, name: string) =>
+    request<FarmerProfile>(
+      `/farmers/${encodeURIComponent(farmerId)}/profile/farmlands/${encodeURIComponent(parcelId)}`,
+      json("PATCH", { name }),
+    ),
+  deleteFarmerProfile: (farmerId: string) =>
+    request<void>(`/farmers/${encodeURIComponent(farmerId)}/profile`, json("DELETE")),
   report: (id: number) => request<ReportDetail>(`/reports/${id}`),
   timeline: (id: number) => request<Timeline>(`/reports/${id}/timeline`),
 
