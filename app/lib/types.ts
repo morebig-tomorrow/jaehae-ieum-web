@@ -259,6 +259,25 @@ export type InspectionInput = {
   itemResults: { damageItemNo: number; inspectedQuantity: DamageQuantity | null; evidenceIds: number[] }[];
 };
 
+/** 표본 나무 한 그루의 낙과·착과 사진 카운트. suggestion은 AI 제안값이고 confirmed가 조사자 확정값이다. */
+export type FruitCount = {
+  id: number;
+  zoneNo: number;
+  treeNo: number;
+  damageItemNo: number | null;
+  frontEvidenceId: number;
+  backEvidenceId: number;
+  groundEvidenceId: number;
+  status: Analysis["status"];
+  nextAction: "CONFIRM_MEASUREMENT" | "RETAKE_PHOTOS" | "MANUAL_INPUT" | null;
+  suggestion: {
+    fallen_count: number | null;
+    attached_count: number | null;
+    photos?: { evidence_id: string; status?: string; message?: string | null }[];
+  } | null;
+  confirmed: { fallenCount: number; attachedCount: number } | null;
+};
+
 export type InspectionDocument = {
   id: number;
   version: number;

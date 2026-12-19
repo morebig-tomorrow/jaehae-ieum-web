@@ -1238,14 +1238,6 @@
   text-align: right;
 }
 
-.outcome-check-circle {
-  width: 48px;
-  height: 48px;
-  border-radius: 999px;
-  background: var(--success-bg);
-  display: grid;
-  place-items: center;
-}
 .outcome-badge {
   display: inline-flex;
   align-items: center;
@@ -1814,86 +1806,6 @@
   .kpi-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-}
-
-/* =========================================================
-   Inspector Mobile UI (Figma 91:87 · 01~15 KRDS)
-   ========================================================= */
-.inspector-nav {
-  position: fixed;
-  inset: auto 0 0;
-  z-index: 20;
-  border-top: 1px solid var(--krds-divider);
-  background: var(--krds-bg);
-  padding-bottom: env(safe-area-inset-bottom);
-}
-.inspector-nav > div {
-  min-height: 62px;
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  padding-inline: 12px;
-}
-.inspector-nav button,
-.inspector-nav a {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 3px;
-  font-size: 11px;
-  font-weight: 500;
-  color: var(--krds-muted);
-  cursor: pointer;
-}
-.inspector-nav [aria-current="page"] {
-  color: var(--krds-blue-dark);
-  font-weight: 700;
-}
-.inspector-card {
-  background: var(--krds-bg);
-  border: 1px solid var(--krds-border);
-  border-radius: 14px;
-  padding: 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-.inspector-progress-card {
-  background: var(--krds-sidebar);
-  border: 1px solid var(--krds-border);
-  border-radius: 14px;
-  padding: 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-.inspector-progress-track {
-  height: 8px;
-  border-radius: 999px;
-  background: var(--krds-divider);
-  overflow: hidden;
-}
-.inspector-progress-fill {
-  height: 100%;
-  border-radius: 999px;
-  background: var(--krds-blue);
-  transition: width 0.25s ease;
-}
-.checklist-option {
-  min-height: 44px;
-  border-radius: 10px;
-  border: 1px solid var(--krds-border);
-  background: var(--krds-bg);
-  color: var(--krds-text);
-  font-size: 14px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: background 0.12s, border-color 0.12s, color 0.12s;
-}
-.checklist-option[aria-pressed="true"] {
-  background: var(--krds-blue-soft);
-  border-color: var(--krds-blue);
-  color: var(--krds-blue-dark);
 }
 
 /* AI 사진 사전검토 카드 (Figma 88:384, 88:428) */

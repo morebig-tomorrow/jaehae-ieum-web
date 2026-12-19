@@ -8,6 +8,7 @@ import type {
   Clock,
   Disaster,
   Evidence,
+  FruitCount,
   InspectionPlan,
   InspectionInput,
   InspectionDocument,
@@ -78,6 +79,10 @@ export const api = {
   inspectionPlan: (reportId: number) => request<InspectionPlan>(`/reports/${reportId}/inspection-plan`),
   startInspection: (reportId: number) =>
     request<void>(`/reports/${reportId}/inspections/start`, json("POST")),
+  countFruit: (reportId: number, body: Pick<FruitCount, "zoneNo" | "treeNo" | "damageItemNo" | "frontEvidenceId" | "backEvidenceId" | "groundEvidenceId">) =>
+    request<FruitCount>(`/reports/${reportId}/fruit-counts`, json("POST", body)),
+  confirmFruitCount: (reportId: number, countId: number, fallenCount: number, attachedCount: number) =>
+    request<FruitCount>(`/reports/${reportId}/fruit-counts/${countId}`, json("PATCH", { fallenCount, attachedCount })),
   recordInspection: (reportId: number, body: InspectionInput & { evidenceIds: number[] }, key: string) =>
     request<{ id: number }>(`/reports/${reportId}/inspections`, json("POST", body, key)),
   inspectionDocuments: (reportId: number) => request<InspectionDocument[]>(`/reports/${reportId}/documents`),
