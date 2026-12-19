@@ -156,3 +156,18 @@ export type FormState = {
   error?: string;
   values?: Record<string, string>;
 } | undefined;
+
+/** 농지 제공처의 응답을 신고 화면에서 쓰는 값으로 변환한 형식. 면적 단위는 제곱미터다. */
+export type Farmland = {
+  id: string;
+  name: string;
+  address: string;
+  region: string;
+  cropType: string;
+  cultivationAreaM2: number | null;
+};
+
+export type FarmlandDirectory = {
+  source: "demo" | "public-mydata";
+  parcels: readonly Farmland[];
+};
