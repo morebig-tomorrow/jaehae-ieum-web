@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import {
   addEvidence,
   applyDraftFarmland,
+  replaceReportPhoto,
   reviewAndShowReport,
   reviewReport,
   saveSupplementReason,
@@ -15,6 +16,7 @@ import { getFarmlandDirectory } from "@/app/lib/farmland";
 import { formatArea, formatDamageQuantity, formatShortDate } from "@/app/lib/format";
 import { disasterLabel, FIELD_LABEL, STATUS_LABEL, SUBJECT_LABEL } from "@/app/lib/labels";
 import { PHOTO_DAMAGE_STYLE, photoDamageFindings, photoDamageStatus } from "@/app/lib/photo-damage";
+import { retakeMessage } from "@/app/lib/photo-check";
 import { getDemoReport } from "@/app/lib/report-page";
 import type { DamageItem, Evidence, ReviewResult } from "@/app/lib/types";
 import { ActionButton } from "@/app/ui/buttons";
@@ -28,6 +30,7 @@ import { FigmaIcon } from "@/app/ui/figma-icon";
 import { Badge, Notice, Skeleton } from "@/app/ui/parts";
 import { ReasonForm } from "@/app/ui/reason-form";
 import { ReportManageActions } from "@/app/ui/report-manage-actions";
+import { RetakePhotoForm } from "@/app/ui/retake-photo-form";
 import { ReportSteps } from "@/app/ui/report-steps";
 import { reviewHeadline, ReviewStepView } from "@/app/ui/review-result";
 import { SubmitForm } from "@/app/ui/submit-form";
@@ -155,7 +158,53 @@ async function ReportContent({ params, searchParams }: PageProps<"/reports/[id]"
   const evidences = initialObservation.evidences;
   const review = latestReview?.source === "LIVE" && latestReview.status === "COMPLETED" ? (latestReview.result as ReviewResult | null) : null;
   const missing = review?.missing_evidence ?? [];
-  const needsMore = evidences.length === 0 || !review || missing.length > 0;
+  const photoResults = new Map(review?.photos?.map((photo) => [String(photo.evidence_id), photo]));
+  // 교체·추가한 뒤 재검토가 실패하면 마지막 검토 결과에 없는 사진이 남는다.
+  const unreviewed = !!review?.photos && evidences.some((photo) => !photoResults.has(String(photo.id)));
+  const retakeCards = evidences.flatMap((photo) => {
+    const result = photoResults.get(String(photo.id));
+    if (result?.status !== "RETAKE") return [];
+    const label = SUBJECT_LABEL[photo.subject];
+    return [
+      <section className="review-card warn space-y-3" key={photo.id} aria-label={`${label} 다시 촬영 권장`}>
+        <h2 className="review-card-title">
+          <FigmaIcon name="2d-notice-warn" size={26} />
+          {label} · 다시 촬영 권장
+        </h2>
+        <div className="flex items-start gap-3">
+          <div className="w-24 shrink-0 overflow-hidden rounded-xl">
+            <EvidenceImage src={photo.url} alt={label} />
+          </div>
+          <p className="review-card-body min-w-0">{retakeMessage(result)}</p>
+        </div>
+        <RetakePhotoForm action={replaceReportPhoto.bind(null, report.id, photo.id)} label={label} />
+      </section>,
+    ];
+  });
+  const needsRetake = retakeCards.length > 0;
+  const needsMore = evidences.length === 0 || !review || missing.length > 0 || needsRetake || unreviewed;
+  const retakeSection = needsRetake && (
+    <>
+      {retakeCards}
+      <p className="support-text">지금 사진 그대로 신고를 제출할 수도 있어요.</p>
+    </>
+  );
+  const unreviewedNotice = unreviewed && (
+    <div className="callout-amber space-y-2">
+      <div className="callout-amber-title">
+        <FigmaIcon name="2d-notice-warn" size={26} />
+        새 사진을 아직 검토하지 못했어요
+      </div>
+      <p>사진은 저장되어 있어요. 다시 확인하거나 그대로 제출할 수 있어요.</p>
+      <ActionButton
+        action={reviewReport.bind(null, report.id)}
+        label="AI 사진 다시 확인하기"
+        pendingLabel="AI가 사진을 검토하는 중입니다"
+        variant="secondary"
+        aiPreset="photo-review"
+      />
+    </div>
+  );
   const base = `/reports/${report.id}`;
   const items = report.damageItems ?? [];
   const selectedItem = items.find((item) => String(item.itemNo) === itemNo);
@@ -182,16 +231,26 @@ async function ReportContent({ params, searchParams }: PageProps<"/reports/[id]"
         )}
         {isStatus ? (
           <div className="grid gap-3">
+            {unreviewedNotice}
+            {!review && evidences.length > 0 && (
+              <ActionButton action={reviewReport.bind(null, report.id)} label="AI 사진 다시 확인하기"
+                pendingLabel="AI가 사진을 검토하는 중입니다" variant="secondary" aiPreset="photo-review" />
+            )}
             {visibleEvidence.map((photo) => {
-              const quality = review?.evidence_quality?.find((entry) => String(entry.evidence_id) === String(photo.id));
+              const quality = photoResults.get(String(photo.id));
               const satisfied = review?.satisfied_evidence?.some((entry) => entry.evidence_ids?.map(String).includes(String(photo.id)));
-              const label = quality?.overall === "POOR" ? "다시 촬영 권장" : quality?.overall === "GOOD" || satisfied ? "촬영 적합" : "미확인";
+              const label = quality?.status === "RETAKE" ? "다시 촬영 권장" : quality?.status === "SUITABLE" || satisfied ? "촬영 적합" : "미확인";
               return (
                 <section className="space-y-2 rounded-xl border border-[var(--line)] p-3" key={photo.id}>
                   <h2 className="section-heading">{SUBJECT_LABEL[photo.subject]}</h2>
                   <EvidenceImage src={photo.url} alt={SUBJECT_LABEL[photo.subject]} />
                   <Badge tone={label === "촬영 적합" ? "green" : label === "다시 촬영 권장" ? "amber" : "neutral"}>{label}</Badge>
-                  {quality?.note && <p className="support-text">{quality.note}</p>}
+                  {quality?.status === "RETAKE" && (
+                    <>
+                      <p className="support-text">{retakeMessage(quality)}</p>
+                      <RetakePhotoForm action={replaceReportPhoto.bind(null, report.id, photo.id)} label={SUBJECT_LABEL[photo.subject]} />
+                    </>
+                  )}
                 </section>
               );
             })}
@@ -325,6 +384,9 @@ async function ReportContent({ params, searchParams }: PageProps<"/reports/[id]"
           <DraftFarmlandForm directory={farmland} action={applyDraftFarmland.bind(null, report.id)} />
         )}
 
+        {unreviewedNotice}
+        {retakeSection}
+
         <section className="space-y-2" aria-label="AI 사진 피해 추정">
           <h2 className="section-heading">AI 사진 피해 추정</h2>
           <p className="font-semibold" style={{ color: estimate.color }}>{estimate.label}</p>
@@ -332,7 +394,9 @@ async function ReportContent({ params, searchParams }: PageProps<"/reports/[id]"
             <Findings findings={findings} labels={photoLabels([{ evidences }])} />
           ) : (
             <p className="support-text">
-              {review
+              {needsRetake
+                ? "다시 촬영을 권장하는 사진은 피해 추정에서 뺐어요."
+                : review
                 ? "사진에서 뚜렷한 피해 현상을 찾지 못했어요."
                 : evidences.length > 0
                   ? "AI 사진 분석을 완료하지 못했어요. 사진과 신고 내용을 확인한 뒤 제출할 수 있어요."
@@ -407,13 +471,16 @@ async function ReportContent({ params, searchParams }: PageProps<"/reports/[id]"
             {/* 좌측 카드: AI 사진 사전검토 결과 (Figma 03 · 192:622) */}
             <section className="ax-panel">
               <div>
-                <h1 className="screen-title">{reviewHeadline(latestReview)}</h1>
+                <h1 className="screen-title">{reviewHeadline(latestReview, { retake: needsRetake, unreviewed })}</h1>
                 <p className="support-text">사진에서 보이는 내용과 추가로 확인할 점을 살펴보세요.</p>
               </div>
+
+              {unreviewedNotice}
 
               <ReviewStepView
                 analysis={latestReview}
                 damageItems={report.damageItems}
+                retakePhotos={retakeSection || undefined}
                 addPhoto={
                   <Link href={`${base}?step=photos`} className="design-button full">
                     <FigmaIcon name="camera" size={20} />

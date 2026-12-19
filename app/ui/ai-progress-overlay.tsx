@@ -8,7 +8,6 @@ import { FigmaIcon } from "./figma-icon";
 
 export type AiProgressPreset =
   | "report-create"
-  | "observation-compare"
   | "photo-review"
   | "draft-update"
   | "allocation";
@@ -52,31 +51,6 @@ const PRESETS: Record<AiProgressPreset, PresetConfig> = {
         title: "등록된 농지 정보로 신고 초안을 만들고 있어요",
         sub: "제출 전에 모든 내용을 직접 확인하고 고칠 수 있어요",
         label: "신고 초안 정리",
-      },
-    ],
-  },
-  "observation-compare": {
-    badge: "AI 변화 비교 중",
-    icon: "2d-ai-scan",
-    scanBeam: true,
-    tone: "farmer",
-    footnote: "AI 비교 결과는 참고용이며, 현장조사 때 함께 확인해요.",
-    intervalMs: 2000,
-    steps: [
-      {
-        title: "새로 찍은 피해 사진을 올리고 있어요",
-        sub: "날짜별 관찰 기록으로 차곡차곡 저장하고 있어요",
-        label: "추가 기록 저장",
-      },
-      {
-        title: "AI가 이전 사진과 달라진 점을 비교하고 있어요",
-        sub: "피해가 번졌거나 새로 생긴 흔적이 있는지 살펴보고 있어요",
-        label: "이전 기록과 비교",
-      },
-      {
-        title: "변화 내용을 보기 쉽게 정리하고 있어요",
-        sub: "잠시만 기다리면 비교 결과를 바로 볼 수 있어요",
-        label: "비교 결과 정리",
       },
     ],
   },

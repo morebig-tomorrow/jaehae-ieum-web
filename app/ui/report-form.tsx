@@ -7,7 +7,7 @@ import { CameraGuideView, type SelectedPhoto } from "../camera-guide/camera-guid
 import { createReport } from "../actions";
 import { getDisasterFormConfig, getReportingPeriodStatus } from "../lib/disaster-forms";
 import type { FarmerProfile } from "../lib/farmer-profile";
-import { PHOTO_CHECK_GUIDE, type GuidedPhotoSubject, type PhotoCheck } from "../lib/photo-check";
+import { PHOTO_CHECK_GUIDE, type GuidedPhotoSubject } from "../lib/photo-check";
 import { formatArea, formatShortDate, toPyeong } from "../lib/format";
 import { REGION_OPTIONS } from "../lib/labels";
 import type { Disaster, FarmlandDirectory } from "../lib/types";
@@ -87,11 +87,6 @@ export function ReportForm({
   // Step 4: 촬영 대상별 사진
   const photos = useRef(new Map<GuidedPhotoSubject, SelectedPhoto>());
   const [photoCount, setPhotoCount] = useState(0);
-  const [checking, setChecking] = useState<Set<GuidedPhotoSubject>>(new Set());
-  const [checkStatuses, setCheckStatuses] = useState<
-    Partial<Record<GuidedPhotoSubject, PhotoCheck["status"]>>
-  >({});
-
   const [state, formAction, pending] = useActionState(
     async (prev: Awaited<ReturnType<typeof createReport>>, form: FormData) => {
       Array.from(photos.current.values()).forEach(({ file, subject, revision }, index) => {
@@ -110,7 +105,6 @@ export function ReportForm({
     (item): item is GuidedPhotoSubject => Object.hasOwn(PHOTO_CHECK_GUIDE, item),
   );
   const period = getReportingPeriodStatus(disaster, todayYmd);
-  const suitableCount = Object.values(checkStatuses).filter((s) => s === "SUITABLE").length;
 
   const selectedParcel = parcels.find((item) => item.id === selectedParcelId);
   const cultivationM2 =
@@ -274,8 +268,6 @@ export function ReportForm({
                 onChange={(event) => {
                   photos.current.clear();
                   setPhotoCount(0);
-                  setChecking(new Set());
-                  setCheckStatuses({});
                   setSelectedSymptoms([]);
                   setDisasterId(Number(event.target.value));
                 }}
@@ -676,7 +668,7 @@ export function ReportForm({
         </div>
       )}
 
-      {/* ==================== STEP 4: 사진 첨부 · AI 확인 ==================== */}
+      {/* ==================== STEP 4: 사진 첨부 ==================== */}
       <div className={step === "photos" ? "toss-step-panel space-y-4" : "hidden"}>
         <div>
           <h1 className="screen-title">사유재산 피해신고 · 사진 올리기</h1>
@@ -742,7 +734,6 @@ export function ReportForm({
           </div>
           <p className="flex flex-wrap items-center gap-2 text-[13px] font-bold text-[#a34406]">
             <span aria-live="polite">{photoCount} / {subjects.length}장 첨부</span>
-            {suitableCount > 0 && <span className="text-[#075445]">AI 적합 {suitableCount}장</span>}
           </p>
           <p className="text-[14px] text-[#4d5661]">안전한 위치에서 사진을 한 장 이상 선택해 주세요.</p>
           <div key={disaster.id} className="grid gap-3">
@@ -750,29 +741,12 @@ export function ReportForm({
               <CameraGuideView
                 key={subject}
                 subject={subject}
-                disasterEventId={disaster.id}
                 disabled={pending}
                 onPhoto={(photo) => {
                   if (photo) photos.current.set(subject, photo);
                   else photos.current.delete(subject);
                   setPhotoCount(photos.current.size);
                 }}
-                onChecking={(active) =>
-                  setChecking((current) => {
-                    const next = new Set(current);
-                    if (active) next.add(subject);
-                    else next.delete(subject);
-                    return next;
-                  })
-                }
-                onStatusChange={(status) =>
-                  setCheckStatuses((current) => {
-                    const next = { ...current };
-                    if (status) next[subject] = status;
-                    else delete next[subject];
-                    return next;
-                  })
-                }
               />
             ))}
           </div>
@@ -783,13 +757,9 @@ export function ReportForm({
           <button
             type="submit"
             className="design-button primary w-full"
-            disabled={pending || photoCount === 0 || checking.size > 0}
+            disabled={pending || photoCount === 0}
           >
-            {pending
-              ? "신고 초안을 만드는 중입니다"
-              : checking.size > 0
-                ? "사진 확인 중입니다"
-                : "신고 초안 만들기"}
+            {pending ? "신고 초안을 만드는 중입니다" : "신고 초안 만들기"}
           </button>
         </div>
       </div>

@@ -4,7 +4,6 @@ import { useActionState, useState } from "react";
 
 import { getDisasterFormConfig } from "../lib/disaster-forms";
 import type { DamageItem, FormState } from "../lib/types";
-import { FormAiProgress } from "./ai-progress-overlay";
 import { SubmitButton } from "./buttons";
 import { DamageAreaField } from "./damage-area-field";
 import { ObservedDateField } from "./observed-date-field";
@@ -57,7 +56,6 @@ export function ObservationForm({
 
   return (
     <form action={formAction} className="space-y-5">
-      <FormAiProgress preset="observation-compare" />
       <input type="hidden" name="idempotencyKey" value={idempotencyKey} />
 
       <ObservedDateField
@@ -133,7 +131,7 @@ export function ObservationForm({
       <div className="fixed-actions">
         <SubmitButton
           label="추가 기록 저장하기"
-          pendingLabel="사진을 올리고 AI가 이전 기록과 비교하는 중입니다"
+          pendingLabel="추가 기록을 저장하는 중입니다"
         />
       </div>
     </form>
