@@ -2,61 +2,82 @@ import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { updateReport } from "@/app/actions";
 import { api } from "@/app/lib/api";
-import { DEMO_FARMER_LABEL } from "@/app/lib/demo";
-import { formatShortDate } from "@/app/lib/format";
 import { getDemoReport } from "@/app/lib/report-page";
 import { DesignHeader, FarmerPcFooter } from "@/app/ui/design-shell";
-import { DraftEditForm } from "@/app/ui/draft-edit-form";
+import { DraftEditForm, type DraftEditSection } from "@/app/ui/draft-edit-form";
 import { Skeleton } from "@/app/ui/parts";
-import { ReportSteps } from "@/app/ui/report-steps";
 
-async function EditReport({ params }: Pick<PageProps<"/reports/[id]/edit">, "params">) {
+const SECTION_COPY: Record<DraftEditSection, { title: string; heading: string; sub: string }> = {
+  basic: {
+    title: "기본 정보 수정",
+    heading: "기본 정보를 고쳐 주세요",
+    sub: "피해 장소, 작물, 면적, 피해를 본 날짜를 바꿀 수 있어요.",
+  },
+  damage: {
+    title: "피해 내용 수정",
+    heading: "피해 내용을 고쳐 주세요",
+    sub: "추정 피해 면적, 증상, 설명과 피해 항목을 바꿀 수 있어요.",
+  },
+  item: {
+    title: "피해 항목 수정",
+    heading: "피해 항목을 고쳐 주세요",
+    sub: "저장하면 신고 내용 확인 화면으로 돌아가요.",
+  },
+};
+
+async function EditReport({ params, searchParams }: PageProps<"/reports/[id]/edit">) {
   const { id } = await params;
+  const query = await searchParams;
   const { report, initialObservation } = await getDemoReport(id);
   if (report.status !== "DRAFT") redirect(`/reports/${report.id}`);
   const disasters = await api.disasters().catch(() => []);
   const disaster = disasters.find((d) => d.id === report.disasterEventId);
 
+  const rawSection = typeof query.section === "string" ? query.section : undefined;
+  const section = rawSection === "basic" || rawSection === "damage" || rawSection === "item" ? rawSection : undefined;
+  const rawItem = typeof query.item === "string" ? query.item : undefined;
+  const itemNo = rawItem && /^\d+$/.test(rawItem) ? Number(rawItem) : undefined;
+  const focusItem: number | "new" | undefined =
+    rawItem === "new"
+      ? "new"
+      : itemNo != null && (report.damageItems ?? []).some((item) => item.itemNo === itemNo)
+        ? itemNo
+        : undefined;
+  const effectiveSection = section === "item" && focusItem == null ? "damage" : section;
+  const focusedItem = typeof focusItem === "number" ? report.damageItems?.find((item) => item.itemNo === focusItem) : undefined;
+
+  const copy = effectiveSection ? SECTION_COPY[effectiveSection] : undefined;
+  const heading =
+    effectiveSection === "item"
+      ? focusItem === "new"
+        ? "추가할 피해 항목을 적어 주세요"
+        : `피해 ${focusItem}${focusedItem?.facilityName ? ` · ${focusedItem.facilityName}` : ""}`
+      : copy?.heading ?? "피해 정보를 고쳐 주세요";
+
   return (
     <>
       <DesignHeader
-        back={`/reports/${report.id}`}
-        title="피해 정보 수정"
+        back={`/reports/${report.id}?step=confirm`}
+        title={copy?.title ?? "피해 정보 수정"}
         borderless
         farmerNavActive="reports"
       />
       <div className="farmer-home-surface farmer-plain with-fixed-actions">
         <main className="farmer-width farmer-responsive-width farmer-main farmer-responsive-main form-main">
-          <ReportSteps step={1} />
-          <div className="ax-two-col">
-            <section className="ax-panel">
-              <div>
-                <h1 className="screen-title">기본정보 · 피해자·신고자</h1>
-                <p className="support-text">등록된 기본정보와 입력한 피해 내용을 확인해 주세요.</p>
-              </div>
-              <div className="report-summary">
-                <dl>
-                  <div><dt>재해명</dt><dd>{disaster?.name ?? "미확인"}</dd></div>
-                  <div><dt>피해 발생일</dt><dd>{formatShortDate(disaster?.occurredAt)}</dd></div>
-                  <div><dt>신고인</dt><dd>{DEMO_FARMER_LABEL}</dd></div>
-                  <div><dt>등록된 농지</dt><dd>{report.location ?? "미확인"}</dd></div>
-                  <div><dt>첨부 사진</dt><dd>{initialObservation.evidences.length}장</dd></div>
-                </dl>
-              </div>
-            </section>
-            <section className="farmer-page-card farmer-card-mobile-plain">
-              <div>
-                <h1 className="screen-title">피해 정보를 수정해요</h1>
-                <p className="support-text">수정한 내용은 제출 전 확인 화면에 바로 반영돼요.</p>
-              </div>
-              <DraftEditForm
-                action={updateReport.bind(null, report.id)}
-                report={report}
-                initial={initialObservation}
-                disasterType={disaster?.disasterType}
-              />
-            </section>
-          </div>
+          <section className="farmer-page-card farmer-card-mobile-plain draft-step-card space-y-6">
+            <div>
+              <h1 className="screen-title">{heading}</h1>
+              <p className="support-text mt-1">{copy?.sub ?? "저장하면 신고 내용 확인 화면으로 돌아가요."}</p>
+            </div>
+            <DraftEditForm
+              action={updateReport.bind(null, report.id)}
+              report={report}
+              initial={initialObservation}
+              disasterType={disaster?.disasterType}
+              section={effectiveSection}
+              focusItem={effectiveSection === "item" ? focusItem : undefined}
+            />
+          </section>
         </main>
       </div>
       <FarmerPcFooter />
@@ -64,7 +85,7 @@ async function EditReport({ params }: Pick<PageProps<"/reports/[id]/edit">, "par
   );
 }
 
-export default function Page({ params }: PageProps<"/reports/[id]/edit">) {
+export default function Page({ params, searchParams }: PageProps<"/reports/[id]/edit">) {
   return (
     <Suspense
       fallback={
@@ -73,7 +94,7 @@ export default function Page({ params }: PageProps<"/reports/[id]/edit">) {
         </main>
       }
     >
-      <EditReport params={params} />
+      <EditReport params={params} searchParams={searchParams} />
     </Suspense>
   );
 }

@@ -25,7 +25,7 @@ import { DraftFarmlandForm } from "@/app/ui/draft-farmland-form";
 import { EvidenceForm } from "@/app/ui/evidence-form";
 import { EvidenceGrid, photoLabels } from "@/app/ui/evidence-grid";
 import { EvidenceImage } from "@/app/ui/evidence-image";
-import { Findings } from "@/app/ui/findings";
+import { FarmerFindingList } from "@/app/ui/findings";
 import { FigmaIcon } from "@/app/ui/figma-icon";
 import { Badge, Notice, Skeleton } from "@/app/ui/parts";
 import { ReasonForm } from "@/app/ui/reason-form";
@@ -134,12 +134,6 @@ async function ReportContent({ params, searchParams }: PageProps<"/reports/[id]"
                     </div>
                   </div>
                 )}
-
-                <div className="farmer-pc-only flex flex-col gap-2.5 pt-1">
-                  <Link href={`/schedule?reportId=${report.id}`} className="design-button primary">
-                    관찰 일정 확인
-                  </Link>
-                </div>
               </section>
 
               {/* Right timeline card (Figma 134:420 right & 88:697 list) */}
@@ -299,7 +293,7 @@ async function ReportContent({ params, searchParams }: PageProps<"/reports/[id]"
         ? Math.min(100, Math.round((report.initialDamageAreaM2 / report.cultivationAreaM2) * 100))
         : null;
     return (
-      <DraftFrame back={base} title="신고 초안 검토" sidebar={
+      <DraftFrame back={base} title="신고 내용 확인" sidebar={
         <>
           <section className="ax-panel">
             <h2 className="section-heading">제출 전 확인</h2>
@@ -320,65 +314,128 @@ async function ReportContent({ params, searchParams }: PageProps<"/reports/[id]"
           </section>
         </>
       }>
-        <ReportSteps
-          step={3}
-          labels={["기본정보 · 피해정보 (최대 10건)", "사진 첨부 · AI 검토", "내용 확인 · 접수"]}
-        />
         <div>
-          <h1 className="screen-title">자동 작성한 신고 초안을 확인하세요</h1>
-          <p className="support-text">{items.length} / 10건 작성 · 내용을 확인하고 제출하면 공무원 화면에 표시돼요.</p>
+          <p className="text-[14px] font-bold text-[var(--accent)]">마지막 단계</p>
+          <h1 className="screen-title mt-1">이 내용으로 신고할까요?</h1>
+          <p className="support-text mt-1">
+            제출하면 담당자 화면에 바로 표시돼요. 제출한 뒤에도 늘어난 피해는 계속 기록할 수 있어요.
+          </p>
         </div>
 
-        <div className="report-summary">
-          <dl>
-            <div>
-              <dt>신고인</dt>
-              <dd>{DEMO_FARMER_LABEL}</dd>
-            </div>
-            <div>
-              <dt>농지</dt>
-              <dd>
-                {[report.location, report.cropType].filter(Boolean).join(" · ") ||
-                  "미확인"}
-              </dd>
-            </div>
-            <div>
-              <dt>피해 발생</dt>
-              <dd>
-                {disaster
-                  ? `${formatShortDate(disaster.occurredAt)} · ${disasterLabel(disaster.disasterType)}`
-                  : "미확인"}
-              </dd>
-            </div>
-            <div>
-              <dt>경작 면적</dt>
-              <dd>{formatArea(report.cultivationAreaM2)}</dd>
-            </div>
-            <div>
-              <dt>내가 추정한 피해</dt>
-              <dd>
+        <ConfirmSection title="기본 정보" editHref={`${base}/edit?section=basic`}>
+          <ConfirmRow label="신고인">{DEMO_FARMER_LABEL}</ConfirmRow>
+          <ConfirmRow label="피해 장소">
+            {report.location ? (
+              <>
+                {report.location}
+                {report.cropType && (
+                  <span className="mt-0.5 block text-[13px] font-medium text-[var(--muted)]">{report.cropType}</span>
+                )}
+              </>
+            ) : (
+              <span className="font-medium text-[var(--subtle)]">미확인</span>
+            )}
+          </ConfirmRow>
+          <ConfirmRow label="피해 발생">
+            {disaster
+              ? `${formatShortDate(disaster.occurredAt)} · ${disasterLabel(disaster.disasterType)}`
+              : <span className="font-medium text-[var(--subtle)]">미확인</span>}
+          </ConfirmRow>
+          <ConfirmRow label="경작 면적">{formatArea(report.cultivationAreaM2)}</ConfirmRow>
+        </ConfirmSection>
+
+        <ConfirmSection title="피해 내용" editHref={`${base}/edit?section=damage`}>
+          <ConfirmRow label="내가 추정한 피해">
+            {report.initialDamageAreaM2 != null ? (
+              <>
                 {formatArea(report.initialDamageAreaM2)}
-                {draftPct != null ? ` (약 ${draftPct}%)` : ""}
-              </dd>
+                {draftPct != null && (
+                  <span className="mt-0.5 block text-[13px] font-medium text-[var(--muted)]">전체의 약 {draftPct}%</span>
+                )}
+              </>
+            ) : (
+              <span className="font-medium text-[var(--subtle)]">모름 (미확인)</span>
+            )}
+          </ConfirmRow>
+          {report.supplementUnavailableReason && (
+            <ConfirmRow label="사진 보완이 어려운 이유">{report.supplementUnavailableReason}</ConfirmRow>
+          )}
+          {items.length > 0 && (
+            <div className="pt-1">
+              <DamageItemCards items={items} evidences={evidences} itemHref={(no) => `${base}/edit?section=item&item=${no}`} actionLabel="수정" />
             </div>
-            <div>
-              <dt>첨부 사진</dt>
-              <dd>{evidences.length}장</dd>
+          )}
+          <Link
+            href={`${base}/edit?section=item&item=new`}
+            className="flex h-11 items-center justify-center rounded-xl bg-[var(--fill)] text-[14px] font-semibold text-[var(--foreground-2)]"
+          >
+            피해 내용 더 추가하기 ({items.length} / 10건)
+          </Link>
+        </ConfirmSection>
+
+        <ConfirmSection title={`사진 ${evidences.length}장`} editHref={base} editLabel="보강">
+          {evidences.length > 0 ? (
+            <ul className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
+              {evidences.map((evidence, i) => (
+                <li key={evidence.id} className="w-[88px] shrink-0">
+                  <div className="overflow-hidden rounded-xl bg-[var(--fill)]">
+                    <EvidenceImage src={evidence.url} alt={`사진 ${i + 1}: ${SUBJECT_LABEL[evidence.subject]}`} />
+                  </div>
+                  <p className="mt-1 truncate text-[12px] text-[var(--muted)]">{SUBJECT_LABEL[evidence.subject]}</p>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="support-text">첨부한 사진이 없어요. 사진 없이도 신고할 수 있어요.</p>
+          )}
+
+          <div className="rounded-2xl border border-[var(--line)] bg-white p-4" aria-label="AI 사진 피해 추정">
+            <div className="flex items-center justify-between gap-2">
+              <p className="flex items-center gap-1.5 text-[15px] font-bold text-[var(--foreground)]">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src="/icons/ai-sparkle-3d.svg" alt="" width={22} height={22} />
+                AI 사진 확인
+              </p>
+              <span
+                className="rounded-full px-2.5 py-1 text-[12.5px] font-bold"
+                style={{ color: estimate.color, backgroundColor: `${estimate.color}14` }}
+              >
+                {findings.length > 0 ? `${estimate.label} ${findings.length}건` : estimate.label}
+              </span>
             </div>
-            {report.supplementUnavailableReason && (
-              <div>
-                <dt>보완이 어려운 이유</dt>
-                <dd>{report.supplementUnavailableReason}</dd>
+            {findings.length > 0 ? (
+              <>
+                <p className="mt-1 text-[13px] leading-relaxed text-[var(--muted)]">
+                  사진에서 보이는 현상만 적었어요. 피해 인정 여부는 담당자가 판단해요.
+                </p>
+                <div className="mt-3.5">
+                  <FarmerFindingList findings={findings} labels={photoLabels([{ evidences }])} />
+                </div>
+              </>
+            ) : (
+              <p className="mt-2 text-[14.5px] leading-relaxed text-[var(--foreground-2)]">
+                {needsRetake
+                  ? "다시 촬영을 권장하는 사진은 피해 추정에서 뺐어요."
+                  : review
+                    ? "사진에서 뚜렷한 피해 현상을 찾지 못했어요."
+                    : evidences.length > 0
+                      ? "AI 확인을 마치지 못했어요. 이대로 제출해도 괜찮아요."
+                      : "사진이 없어 AI 확인을 하지 않았어요."}
+              </p>
+            )}
+            {evidences.length > 0 && !review && (
+              <div className="mt-3">
+                <ActionButton
+                  action={reviewReport.bind(null, report.id)}
+                  label="AI 확인 다시 하기"
+                  pendingLabel="AI가 사진을 확인하는 중입니다"
+                  variant="secondary"
+                  aiPreset="photo-review"
+                />
               </div>
             )}
-          </dl>
-        </div>
-        {items.length > 0 && (
-          <section className="space-y-2">
-            <h2 className="section-heading">피해 항목별 내용</h2>
-            <DamageItemCards items={items} evidences={evidences} itemHref={() => `${base}/edit`} actionLabel="수정" />
-          </section>
-        )}
+          </div>
+        </ConfirmSection>
 
         {needsFarmland && !!farmland?.parcels.length && (
           <DraftFarmlandForm directory={farmland} action={applyDraftFarmland.bind(null, report.id)} />
@@ -387,39 +444,6 @@ async function ReportContent({ params, searchParams }: PageProps<"/reports/[id]"
         {unreviewedNotice}
         {retakeSection}
 
-        <section className="space-y-2" aria-label="AI 사진 피해 추정">
-          <h2 className="section-heading">AI 사진 피해 추정</h2>
-          <p className="font-semibold" style={{ color: estimate.color }}>{estimate.label}</p>
-          {findings.length > 0 ? (
-            <Findings findings={findings} labels={photoLabels([{ evidences }])} />
-          ) : (
-            <p className="support-text">
-              {needsRetake
-                ? "다시 촬영을 권장하는 사진은 피해 추정에서 뺐어요."
-                : review
-                ? "사진에서 뚜렷한 피해 현상을 찾지 못했어요."
-                : evidences.length > 0
-                  ? "AI 사진 분석을 완료하지 못했어요. 사진과 신고 내용을 확인한 뒤 제출할 수 있어요."
-                  : "첨부된 사진이 없어요."}
-            </p>
-          )}
-        </section>
-
-        {evidences.length > 0 && (
-          <>
-            <EvidenceGrid evidences={evidences} />
-            {!review && (
-              <ActionButton
-                action={reviewReport.bind(null, report.id)}
-                label="AI 사진 분석 다시 시도하기"
-                pendingLabel="AI가 사진을 확인하는 중입니다"
-                variant="secondary"
-                aiPreset="photo-review"
-              />
-            )}
-          </>
-        )}
-
         {missingFields.length > 0 && (
           <Notice>
             제출 전 {missingFields.map((field) => FIELD_LABEL[field] ?? field).join(", ")} 항목을
@@ -427,30 +451,22 @@ async function ReportContent({ params, searchParams }: PageProps<"/reports/[id]"
           </Notice>
         )}
 
-        <Link
-          href={`${base}/edit#damage-items`}
-          className="design-button full border border-dashed border-[var(--peach-border)] bg-[var(--peach-bg)] text-[14px] text-[var(--active)]"
-        >
-          + 피해 내용 더 추가하기 ({items.length} / 10건)
-        </Link>
-
-        <p className="demo-notice">제출된 신고는 담당자 확인 후 현장조사가 배정돼요.</p>
-
         <div className="screen-actions">
-          {missingFields.length === 0 && (
+          {missingFields.length === 0 ? (
             <SubmitForm
               action={submitReport.bind(null, report.id)}
               requireReason={evidences.length === 0}
               savedReason={report.supplementUnavailableReason}
               askOptionalReason={false}
             />
+          ) : (
+            <Link href={`${base}/edit`} className="design-button primary full">
+              빠진 항목 입력하기
+            </Link>
           )}
-          <Link href={base} className="design-button ghost">
-            사진 검토와 보강 안내
-          </Link>
-          <Link href={`${base}/edit`} className="design-button ghost">
-            피해 정보 수정하기
-          </Link>
+          <p className="text-center text-[12px] text-[var(--subtle)]">
+            AI 확인은 참고용이에요. 피해 확인은 담당자가 해요.
+          </p>
         </div>
       </DraftFrame>
     );
@@ -594,6 +610,45 @@ function DamageItemCards({ items, evidences, itemHref, actionLabel = "원본 보
   );
 }
 
+/** 신고 내용 확인 화면의 묶음. 제목 옆 "수정"으로 해당 화면에 바로 간다. */
+function ConfirmSection({
+  title,
+  editHref,
+  editLabel = "수정",
+  children,
+}: {
+  title: string;
+  editHref: string;
+  editLabel?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <section className="space-y-3 border-t border-[var(--line)] pt-5">
+      <div className="flex items-center justify-between">
+        <h2 className="text-[17px] font-bold text-[var(--foreground)]">{title}</h2>
+        <Link
+          href={editHref}
+          className="rounded-lg px-2 py-1 text-[14px] font-semibold text-[var(--muted)] hover:bg-[var(--fill)]"
+        >
+          {editLabel}
+        </Link>
+      </div>
+      {children}
+    </section>
+  );
+}
+
+function ConfirmRow({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="flex items-start justify-between gap-4">
+      <span className="shrink-0 text-[15px] text-[var(--muted)]">{label}</span>
+      <span className="min-w-0 text-right text-[15px] font-semibold text-[var(--foreground)] [word-break:keep-all]">
+        {children}
+      </span>
+    </div>
+  );
+}
+
 /** 최초 신고 확정 전 단계 화면의 공통 틀. 모바일은 하단 행동 영역을 화면 아래에 고정한다. */
 function DraftFrame({
   back,
@@ -675,7 +730,7 @@ function ReportTimeline({
                           : "text-[12px] text-[var(--muted)]"
                       }
                     >
-                      농민 추정 {formatArea(observation.estimatedDamageAreaM2)} · 사진{" "}
+                      신고자 추정 {formatArea(observation.estimatedDamageAreaM2)} · 사진{" "}
                       {observation.evidences.length}장
                     </p>
                   </div>
@@ -686,12 +741,6 @@ function ReportTimeline({
           );
         })}
       </ol>
-
-      <div className="farmer-mobile-only fixed-actions">
-        <Link href={`/schedule?reportId=${reportId}`} className="design-button primary">
-          관찰 일정 확인
-        </Link>
-      </div>
     </>
   );
 }
