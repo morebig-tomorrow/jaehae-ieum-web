@@ -220,7 +220,7 @@ function Counter({ label, value, tone, onChange }: { label: string; value: strin
 }
 
 /** 08-2 · 표본 실측 기록 (422:472) */
-export function SampleScreen({ survey, index, angle, busy, error, onZone, onAngle, onChange, onCapture, onCount, onNext, onSave }: {
+export function SampleScreen({ survey, index, angle, busy, error, onZone, onAngle, onChange, onCapture, onCount, onNext, onSave, onDemoPhotos }: {
   survey: Survey;
   index: number;
   angle: Angle;
@@ -234,6 +234,8 @@ export function SampleScreen({ survey, index, angle, busy, error, onZone, onAngl
   onCount: () => void;
   onNext: () => void;
   onSave: () => void;
+  /** 시연용 사진이 준비돼 있을 때만 넘어온다. 앞면·뒷면·바닥 칸을 한 번에 채운다 */
+  onDemoPhotos?: () => void;
 }) {
   const zone = survey.zones[index];
   const current = ANGLES.find(({ key }) => key === angle)!;
@@ -306,6 +308,9 @@ export function SampleScreen({ survey, index, angle, busy, error, onZone, onAngl
             <FigmaIcon name="ins-image" size={15} />파일 불러오기
           </Button>
         </div>
+        {onDemoPhotos && (
+          <Button tone="line" small disabled={busy} onClick={onDemoPhotos}>시연용 사진 넣기</Button>
+        )}
         {hasAll && (
           <Button tone="soft" small disabled={busy} onClick={onCount}>
             {busy ? "AI가 세는 중" : "AI로 낙과·착과 세기"}

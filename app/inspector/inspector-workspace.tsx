@@ -16,6 +16,13 @@ import { PhotosScreen, RateScreen, ResultsScreen, ReviewScreen, SubmittedScreen,
 import { ItemsScreen, SampleScreen, SymptomsScreen, ZonesScreen } from "./survey-screens";
 import { DraftsScreen, EvidenceScreen, FarmlandScreen, HomeScreen, MismatchScreen, VisitScreen } from "./visit-screens";
 
+/** 시연용 표본 사진. public/demo-photos 에 두며 git에는 올리지 않는다 */
+const DEMO_SAMPLE_PHOTOS: Record<Angle, string> = {
+  front: "/demo-photos/sample-front.jpg",
+  back: "/demo-photos/sample-back.jpg",
+  ground: "/demo-photos/sample-ground.jpg",
+};
+
 const TITLES: Record<Step, string> = {
   home: "재해이음 · 현장조사",
   visit: "방문 농가 정보",
@@ -157,6 +164,20 @@ export function InspectorWorkspace({ report, visits, observations, disaster, est
       .catch(() => setError("이 기기에 임시저장하지 못했어요."));
   }, [report, delivered, survey, step]);
 
+  // 시연용 표본 사진이 이 기기에 있을 때만 "시연용 사진 넣기"를 보인다(저장소에는 올리지 않는다)
+  const [demoSampleReady, setDemoSampleReady] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    Promise.all(Object.values(DEMO_SAMPLE_PHOTOS).map((src) => fetch(src, { method: "HEAD" })))
+      .then((responses) => {
+        if (alive) setDemoSampleReady(responses.every((r) => r.ok));
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
+
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [step, zoneIndex]);
@@ -213,6 +234,37 @@ export function InspectorWorkspace({ report, visits, observations, disaster, est
     if (to.slot !== "leaf") {
       const empty = ANGLES.find(({ key }) => key !== to.slot && !survey.zones[to.zone].photos[key]);
       if (empty) setAngle(empty.key);
+    }
+  }
+
+  /** 시연용 표본 사진(public/demo-photos)을 지금 구역의 앞면·뒷면·바닥 칸에 넣는다 */
+  async function fillDemoSamplePhotos(index: number) {
+    try {
+      const entries = await Promise.all(
+        ANGLES.map(async ({ key }) => {
+          const response = await fetch(DEMO_SAMPLE_PHOTOS[key]);
+          if (!response.ok) throw new Error(DEMO_SAMPLE_PHOTOS[key]);
+          const file = new File([await response.blob()], `demo-${key}.jpg`, { type: "image/jpeg" });
+          return [key, { file, url: URL.createObjectURL(file), revision: crypto.randomUUID() }] as const;
+        }),
+      );
+      setError("");
+      updateZone(index, (zone) => {
+        ANGLES.forEach(({ key }) => {
+          const old = zone.photos[key];
+          if (old) URL.revokeObjectURL(old.url);
+        });
+        return {
+          photos: { ...zone.photos, ...Object.fromEntries(entries) },
+          saved: false,
+          countId: undefined,
+          countState: "none" as const,
+          note: undefined,
+        };
+      });
+      setAngle("front");
+    } catch {
+      setError("시연용 사진을 불러오지 못했어요.");
     }
   }
 
@@ -396,7 +448,8 @@ export function InspectorWorkspace({ report, visits, observations, disaster, est
         return <SampleScreen survey={survey} index={zoneIndex} angle={angle} busy={busy} error={error}
           onZone={(index) => { setZoneIndex(index); setAngle("front"); setError(""); }} onAngle={setAngle}
           onChange={(change) => updateZone(zoneIndex, change)} onCapture={(slot, camera) => capture({ zone: zoneIndex, slot }, camera)}
-          onCount={() => countFruit(zoneIndex)} onNext={saveZone} onSave={openDrafts} />;
+          onCount={() => countFruit(zoneIndex)} onNext={saveZone} onSave={openDrafts}
+          onDemoPhotos={demoSampleReady ? () => fillDemoSamplePhotos(zoneIndex) : undefined} />;
       case "rate":
         return <RateScreen visit={visit} survey={survey} summary={summary} onChange={update} onNext={() => go(usesFruitSampling ? "support" : "photos")} />;
       case "support":

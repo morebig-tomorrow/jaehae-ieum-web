@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState, useCallback, useRef, useState } from "react";
+import { useActionState, useCallback, useEffect, useRef, useState } from "react";
 
 import { CameraGuideView, type SelectedPhoto } from "../camera-guide/camera-guide-view";
 import { createReport } from "../actions";
@@ -104,6 +104,22 @@ export function ReportForm({
   const [tipsOpen, setTipsOpen] = useState(false);
   const closeTips = useCallback(() => setTipsOpen(false), []);
   const [takenSubjects, setTakenSubjects] = useState<Set<string>>(new Set());
+  // 시연용 사진: public/demo-photos 에 파일이 있을 때만 버튼을 보인다(저장소에는 올리지 않는다)
+  const [demoPhotosReady, setDemoPhotosReady] = useState(false);
+  const [demoPhotoLoading, setDemoPhotoLoading] = useState(false);
+  const [presetPhotos, setPresetPhotos] = useState<Partial<Record<GuidedPhotoSubject, File>>>({});
+
+  useEffect(() => {
+    let alive = true;
+    Promise.all(DEMO_PHOTOS.map(({ src }) => fetch(src, { method: "HEAD" })))
+      .then((responses) => {
+        if (alive) setDemoPhotosReady(responses.every((r) => r.ok));
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   const [state, formAction, pending] = useActionState(
     async (prev: Awaited<ReturnType<typeof createReport>>, form: FormData) => {
@@ -638,6 +654,7 @@ export function ReportForm({
                 hideHeading
                 subject={subject}
                 disabled={pending}
+                presetFile={presetPhotos[subject] ?? null}
                 onPhoto={(photo) => {
                   if (photo) photos.current.set(subject, photo);
                   else photos.current.delete(subject);
@@ -648,6 +665,32 @@ export function ReportForm({
               </div>
             ))}
           </div>
+          {demoPhotosReady && (
+            <button
+              type="button"
+              disabled={pending || demoPhotoLoading}
+              onClick={async () => {
+                setDemoPhotoLoading(true);
+                try {
+                  const next: Partial<Record<GuidedPhotoSubject, File>> = {};
+                  const free = [...subjects];
+                  for (const demo of DEMO_PHOTOS) {
+                    const target = demo.prefer.find((s) => free.includes(s)) ?? free[0];
+                    if (!target) break;
+                    free.splice(free.indexOf(target), 1);
+                    const blob = await (await fetch(demo.src)).blob();
+                    next[target] = new File([blob], demo.src.split("/").pop()!, { type: "image/jpeg" });
+                  }
+                  setPresetPhotos(next);
+                } finally {
+                  setDemoPhotoLoading(false);
+                }
+              }}
+              className="mx-auto inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-dashed border-[var(--line-strong)] px-4 py-2 text-[13.5px] font-semibold text-[var(--muted)] disabled:opacity-50"
+            >
+              {demoPhotoLoading ? "시연용 사진을 넣는 중" : "시연용 사진 넣기"}
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setTipsOpen(true)}
@@ -729,6 +772,12 @@ function formatPhone(raw: string) {
   if (d.length < 8) return `${d.slice(0, 3)}-${d.slice(3)}`;
   return `${d.slice(0, 3)}-${d.slice(3, d.length - 4)}-${d.slice(-4)}`;
 }
+
+/** 시연용 사진. 앞 사진은 피해 부위 근접, 뒤 사진은 낙과가 깔린 농지 전경 칸에 먼저 넣는다 */
+const DEMO_PHOTOS: { src: string; prefer: GuidedPhotoSubject[] }[] = [
+  { src: "/demo-photos/close-up.jpg", prefer: ["CLOSE_UP", "DAMAGE_ZONE"] },
+  { src: "/demo-photos/field-overview.jpg", prefer: ["FIELD_OVERVIEW", "DAMAGE_ZONE", "WHOLE_TREE"] },
+];
 
 /** 사진 한 장씩 받는 화면의 제목. 무엇을 할지 동사로 말한다 */
 const PHOTO_PAGE_TITLE: Partial<Record<GuidedPhotoSubject, string>> = {
