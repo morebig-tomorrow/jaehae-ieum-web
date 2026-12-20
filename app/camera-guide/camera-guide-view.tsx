@@ -14,6 +14,7 @@ export function CameraGuideView({
   subject,
   disabled,
   onPhoto,
+  presetFile,
 }: {
   /** 화면 제목이 촬영 대상을 이미 말할 때 카드 안 제목·안내를 숨긴다 */
   hideHeading?: boolean;
@@ -21,6 +22,8 @@ export function CameraGuideView({
   subject: GuidedPhotoSubject;
   disabled: boolean;
   onPhoto: (photo: SelectedPhoto | null) => void;
+  /** 밖에서 넣어 주는 사진(시연용 사진 넣기). 바뀔 때마다 이 칸의 사진으로 쓴다 */
+  presetFile?: File | null;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const previewRef = useRef<string | null>(null);
@@ -33,6 +36,28 @@ export function CameraGuideView({
       if (previewRef.current) URL.revokeObjectURL(previewRef.current);
     };
   }, []);
+
+  function acceptFile(file: File) {
+    if (!["image/jpeg", "image/png"].includes(file.type) || file.size === 0 || file.size > 10 * 1024 * 1024) {
+      setFileError("JPEG 또는 PNG 사진을 10MB 이하로 골라 주세요.");
+      return;
+    }
+    setFileError(null);
+    if (previewRef.current) URL.revokeObjectURL(previewRef.current);
+    previewRef.current = URL.createObjectURL(file);
+    setPreview(previewRef.current);
+    const revision = Array.from(crypto.getRandomValues(new Uint8Array(16)), (value) =>
+      value.toString(16).padStart(2, "0"),
+    ).join("");
+    onPhoto({ file, revision, subject });
+  }
+
+  useEffect(() => {
+    // 시연용 사진을 받으면 직접 고른 사진과 같은 길로 넣는다. 부모의 사진 목록도 함께 바꿔야 해서 effect에서 처리한다
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (presetFile) acceptFile(presetFile);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [presetFile]);
 
   function openPicker(camera: boolean) {
     const input = inputRef.current;
@@ -54,18 +79,7 @@ export function CameraGuideView({
     const file = event.currentTarget.files?.[0];
     event.currentTarget.value = "";
     if (!file) return;
-    if (!["image/jpeg", "image/png"].includes(file.type) || file.size === 0 || file.size > 10 * 1024 * 1024) {
-      setFileError("JPEG 또는 PNG 사진을 10MB 이하로 골라 주세요.");
-      return;
-    }
-    setFileError(null);
-    if (previewRef.current) URL.revokeObjectURL(previewRef.current);
-    previewRef.current = URL.createObjectURL(file);
-    setPreview(previewRef.current);
-    const revision = Array.from(crypto.getRandomValues(new Uint8Array(16)), (value) =>
-      value.toString(16).padStart(2, "0"),
-    ).join("");
-    onPhoto({ file, revision, subject });
+    acceptFile(file);
   }
 
   return (

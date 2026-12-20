@@ -43,3 +43,6 @@ next-env.d.ts
 
 # IDE files
 /.idea/
+
+# 시연용 사진. 출처가 외부(언론 보도) 사진이라 공개 저장소에 올리지 않는다. 시연 노트북에만 둔다.
+/public/demo-photos/
