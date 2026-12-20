@@ -176,8 +176,8 @@ export function buildTeamSlots(teams: Team[]): TeamSlotMeta[] {
   };
 
   // 팀 데이터가 없으면 팀을 지어내지 않고 빈 목록을 돌려준다.
+  // 백엔드에 등록된 팀을 모두 쓴다. 일부만 쓰면 권역을 맡을 팀이 모자라 미배정이 생긴다.
   const source = teams
-    .slice(0, 5)
     .toSorted(
       (a, b) =>
         regionRank(a.permittedRegions[0]) - regionRank(b.permittedRegions[0]) || a.id - b.id,

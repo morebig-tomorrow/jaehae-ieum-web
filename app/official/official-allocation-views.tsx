@@ -606,7 +606,10 @@ export function AllocationEditView({
 
               <div className="mt-4">
                 <div className="text-[12px] font-bold text-[#334155]">변경할 팀</div>
-                <div className="mt-2 grid grid-cols-5 gap-1.5">
+                <div
+                  className="mt-2 grid gap-1.5"
+                  style={{ gridTemplateColumns: `repeat(${Math.min(teamSlots.length, 6) || 1}, minmax(0, 1fr))` }}
+                >
                   {teamSlots.map((team) => {
                     const active = targetTeamId === team.id;
                     const fits = canMoveTo(team.id);
